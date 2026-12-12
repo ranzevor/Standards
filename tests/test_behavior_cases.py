@@ -2,6 +2,7 @@
 import copy
 import json
 from pathlib import Path
+import re
 import shutil
 import tempfile
 import unittest
@@ -18,6 +19,20 @@ class BehaviorCaseContracts(unittest.TestCase):
     def test_current_corpus_has_unique_cases(self):
         suites = load_suites(ROOT)
         self.assertGreaterEqual(sum(len(row['cases']) for _, row in suites), 6)
+
+    def test_published_case_tables_cover_the_suite_files(self):
+        suites = load_suites(ROOT)
+        base = ROOT / 'examples/ai-agent/behavior'
+        catalog = (base / 'README.md').read_text(encoding='utf-8')
+        guide = (ROOT / 'guides/AI-BEHAVIOR.md').read_text(encoding='utf-8')
+        expected = [(path.name, str(len(suite['cases'])), suite['introduced_in'])
+                    for path, suite in suites]
+        rows = re.findall(r'\]\(cases/([a-z0-9-]+\.json)\)\s*\|\s*(\d+)\s*\|\s*([^\s|]+)\s*\|', catalog)
+        self.assertCountEqual(rows, expected)
+        self.assertEqual(re.findall(r'当前共\s*(\d+)\s*个场景', catalog),
+                         [str(sum(len(suite['cases']) for _, suite in suites))])
+        self.assertCountEqual(re.findall(r'\]\(\.\./examples/ai-agent/behavior/cases/([^/)]+)\)', guide),
+                              [path.name for path, _ in suites])
 
     def test_failure_and_neighbor_are_required(self):
         for role in ('failure', 'neighbor'):

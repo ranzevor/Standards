@@ -17,6 +17,15 @@ python -m unittest discover -s tests -v
 
 检查覆盖文档身份、结构、链接、Schema、依赖关系、接口合同及可运行示例。技术审查另外核对要求的适用条件、机制、并发、失败恢复、合法邻例与来源支持范围。
 
+`checks/validate_all.py` 同时检查[采用示例](../examples/adoption-contracts/README.md)和[项目治理映射](../registry/project-governance-domain.json)。单独复查采用示例和完整治理示例时，在源码根目录运行以下命令。
+
+```sh
+python -X utf8 -B checks/project_adoption.py
+python -X utf8 -B checks/project_governance.py --project examples/project-governance/project-record.json
+```
+
+第一条返回六份示例的记录一致性结果。第二条核对治理条款映射和项目记录，合成项目的实际实施验收保持 `not-run`。
+
 ## 软件仓库 profile
 
 从 Standards 源码根目录检查采用项目的软件仓库 profile：

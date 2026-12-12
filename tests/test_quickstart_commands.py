@@ -124,6 +124,10 @@ try {
                     script = directory / 'quickstart.ps1'
                     script.write_text(prelude + snippet('powershell') + suffix, encoding='utf-8-sig')
                     environment['PATH'] = str(Path(sys.executable).parent) + os.pathsep + environment.get('PATH', '')
+                    # Let each shell find its own built-ins. A parent PowerShell 7 module
+                    # path can hide Get-FileHash from Windows PowerShell 5.1.
+                    environment.pop('PSMODULEPATH', None)
+                    environment.pop('PSModulePath', None)
                     result = subprocess.run([shell, '-NoProfile', '-NonInteractive', '-ExecutionPolicy',
                                              'Bypass', '-File', str(script)], cwd=work, env=environment,
                                             capture_output=True, timeout=60)

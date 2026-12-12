@@ -19,6 +19,36 @@ SPEC.loader.exec_module(example)
 g = example.g
 
 
+class GovernanceCommandTests(unittest.TestCase):
+    def test_documented_project_governance_command(self):
+        proc = subprocess.run(
+            [sys.executable, "-X", "utf8", "-B", "checks/project_governance.py",
+             "--project", "examples/project-governance/project-record.json"],
+            cwd=ROOT, capture_output=True, encoding="utf-8", timeout=90)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        result = json.loads(proc.stdout)
+        self.assertEqual(result["domain"]["mapping_consistency"], "pass")
+        self.assertEqual(result["domain"]["clause_units_bound"], 135)
+        self.assertEqual(result["project"]["record_consistency"], "pass")
+        self.assertEqual(result["project"]["actual_project_implementation_acceptance"], "not-run")
+        self.assertIs(result["project"]["authority_authenticated"], False)
+
+    def test_changed_governance_section_digest_is_rejected(self):
+        from checks import project_governance
+        from checks.validation_common import ValidationError, read_json
+
+        def changed_matrix(path):
+            value = read_json(path)
+            if path.name == "project-governance-domain.json":
+                row = next(r for r in value["requirements"] if r["clause_id"] == "PGE-02")
+                row["section_sha256"] = "0" * 64
+            return value
+
+        with mock.patch.object(project_governance, "read_json", changed_matrix):
+            with self.assertRaisesRegex(ValidationError, "governance exact requirement drift.*STD-PG-005::PGE-02.*section_sha256"):
+                project_governance.validate_domain(ROOT)
+
+
 class CsvRuntimeTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="governance-test-", dir=ROOT.parent)

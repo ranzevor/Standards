@@ -1,4 +1,5 @@
 """Real unpacked consumers plus corrupt/mismatched archive rejection."""
+import copy
 import json
 from pathlib import Path
 import tempfile
@@ -7,10 +8,47 @@ import zipfile
 
 from tests.test_release_bundle import fixture_source, bundle_parts
 from tools.build_release_bundle import archive_names, archive_zip, build
-from tools.check_offline_consumers import ConsumerCheckError, run
+from tools.check_offline_consumers import ConsumerCheckError, check_project_commands, run
 from tools.verify_release_bundle import VerificationError
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+class ProjectCommandResults(unittest.TestCase):
+    def test_consumer_rejects_incomplete_or_overstated_json_even_after_exit_zero(self):
+        records = [
+            {'record': 'synthetic-' + name, 'result': 'record-consistency-only',
+             'authority_established': False, 'selected_requirements': 3}
+            for name in ('web-service-data', 'offline-cli', 'native-host',
+                         'edge-command', 'commerce-ledger', 'ai-tool')
+        ]
+        result = {
+            'domain': {'mapping_consistency': 'pass', 'documents': 20, 'clause_units_bound': 135},
+            'project': {'record_consistency': 'pass', 'check_aggregate': 'not-run',
+                        'actual_project_implementation_acceptance': 'not-run',
+                        'authority_authenticated': False, 'independent_review_authenticated': False},
+        }
+
+        def exercise(rows, governance):
+            def command(ident, script, argv, cwd):
+                return {'skill-adoption': rows, 'skill-governance': governance}[ident]
+            check_project_commands(command, 'skill', ROOT, ROOT.parent)
+
+        exercise(records, result)
+        for rows in (records[:-1], records[:-1] + records[:1],
+                     [dict(records[0], selected_requirements=0), *records[1:]],
+                     [dict(records[0], authority_established=True), *records[1:]]):
+            with self.subTest(rows=rows), self.assertRaisesRegex(ConsumerCheckError, 'adoption'):
+                exercise(rows, result)
+        for section, field, value in (
+                ('domain', 'clause_units_bound', 134), ('domain', 'mapping_consistency', 'fail'),
+                ('project', 'record_consistency', 'fail'), ('project', 'check_aggregate', 'pass'),
+                ('project', 'authority_authenticated', True), ('project', 'independent_review_authenticated', True),
+                ('project', 'actual_project_implementation_acceptance', 'pass')):
+            changed = copy.deepcopy(result)
+            changed[section][field] = value
+            with self.subTest(field=field), self.assertRaisesRegex(ConsumerCheckError, 'governance'):
+                exercise(records, changed)
 
 
 class OfflineConsumerTests(unittest.TestCase):
@@ -29,7 +67,12 @@ class OfflineConsumerTests(unittest.TestCase):
         evidence = self.base / 'actual-native-consumers'
         result = run(self.source, self.skill, evidence)
         self.assertEqual(result['status'], 'pass')
-        self.assertEqual(len(result['commands']), 11)
+        self.assertCountEqual([row['id'] for row in result['commands']], [
+            'source-verify', 'skill-verify', 'source-registry', 'source-index', 'source-contracts',
+            'source-adoption', 'source-governance', 'skill-adoption', 'skill-governance',
+            'source-lookup', 'skill-lookup', 'source-text-middle', 'source-text-end',
+            'skill-text-middle', 'skill-text-end',
+        ])
         self.assertEqual(result['other_platforms'], 'not-run')
         self.assertTrue(all(row['exit_code'] == 0 for row in result['commands']))
         self.assertEqual(set(result['post_run_integrity']), {'source', 'agent-skill'})
@@ -39,6 +82,20 @@ class OfflineConsumerTests(unittest.TestCase):
             self.assertIn('无关 工作目录', row['cwd'])
             self.assertTrue((evidence / row['stdout']['path']).is_file())
             self.assertTrue((evidence / row['stderr']['path']).is_file())
+            if row['id'].endswith(('-adoption', '-governance')):
+                package = 'agent-skill' if row['id'].startswith('skill-') else 'source'
+                base = evidence / '独立 离线消费者' / package / result['archives'][package]['root']
+                base /= 'references' if package == 'agent-skill' else 'source'
+                kind = row['id'].split('-')[1]
+                # Windows can expose the same temp directory through an 8.3 alias.
+                script = Path(row['argv'][-3 if kind == 'governance' else -1])
+                expected = base / 'checks' / f'project_{kind}.py'
+                self.assertTrue(script.samefile(expected), f'{script} does not identify {expected}')
+                if kind == 'governance':
+                    self.assertEqual(row['argv'][-2], '--project')
+                    record = Path(row['argv'][-1])
+                    expected = base / 'examples/project-governance/project-record.json'
+                    self.assertTrue(record.samefile(expected), f'{record} does not identify {expected}')
 
     def test_swapped_archive_kinds_fail_before_any_consumer_executes(self):
         evidence = self.base / 'wrong-kinds'

@@ -91,6 +91,10 @@ def validate(root=ROOT):
     clauses=validate_clause_index(root,entries)
     validate_catalogues(root)
     dependencies=validate_dependencies(root,entries)
+    from checks.project_adoption import validate_examples
+    from checks.project_governance import validate_domain
+    adoption_examples=validate_examples(root)
+    governance_domain=validate_domain(root,entries=entries)
     from checks.semantic_references import validate as validate_references
     semantic_references=validate_references(root,entries)
     from checks.behavior_cases import validate as validate_behavior_cases
@@ -108,6 +112,7 @@ def validate(root=ROOT):
     source_claims=validate_sources(root)
     from checks.domain_navigation import generate as check_nav
     navigation=check_nav(root,check=True)
-    return {'result':'pass','scope':'published corpus, identities, reader indexes, local links, sources and license policy',
+    return {'result':'pass','scope':'published corpus, identities, reader indexes, adoption examples, governance mappings, local links, sources and license policy',
+            'adoption_examples':adoption_examples,'governance_domain':governance_domain,
             'documents':len(entries),'adopted_documents':sum(e['status']=='adopted' for e in entries),'files':len(inventory), 'clauses':clauses,'project':project,
             'links':links,'semantic_references':semantic_references,'behavior_cases':behavior_cases,'dependencies':dependencies,'definitions':definitions,'cloud_interfaces':cloud,'license_policy':license_policy,'software_repository':software_repository,'reader_entries':readme,'source_catalog':sources,'source_claims':source_claims,'navigation':navigation}
