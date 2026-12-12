@@ -192,6 +192,57 @@ def _qualified_result(doc, row, lines):
     return result
 
 
+class Catalog:
+    """One verified set of document bytes shared by offline readers."""
+    def __init__(self, root):
+        self.root = Path(root).resolve()
+        self.version = validate_project_release(parse_json(self.read('project.json')))
+        self.documents = parse_json(self.read('registry/standards.json'))
+        self._bytes = {}
+        self._lines = {}
+
+        def normative(path):
+            self._bytes[path] = self.read(path)
+            return self._bytes[path]
+
+        validate_registry_bytes(self.documents, normative)
+
+    def read(self, path):
+        target = self.root
+        for part in checked_path(path).parts:
+            target = target / part
+            if target.is_symlink() or target.is_junction():
+                raise ValueError('symlink in lookup path: ' + path)
+        if not target.is_file():
+            raise LookupSourceMissing('lookup source missing: ' + path)
+        return target.read_bytes()
+
+    def lines(self, path):
+        if path not in self._lines:
+            self._lines[path] = self._bytes[path].splitlines(keepends=True)
+        return self._lines[path]
+
+    def clauses(self, selected=None):
+        rows = parse_json(self.read('registry/requirements.json'))
+        return validate_clause_registry(rows, self.documents, self._bytes.__getitem__, selected)
+
+    def dependencies(self, clauses):
+        return read_dependencies(self.read, self.documents, clauses)
+
+
+def document_result(doc, prefix=''):
+    return {'document_id': doc['id'], 'number': doc['id'].rsplit('-', 1)[1],
+            'title': doc['title'], 'version': doc['version'], 'status': doc['status'],
+            'path': prefix + doc['path'], 'sha256': doc['sha256'], 'domain': doc['domain']}
+
+
+def task_result(row, doc, lines, terms):
+    ranked = _rank_clause(row, doc, lines, terms)
+    if ranked:
+        return {**_qualified_result(doc, row, lines), **ranked}
+    return None
+
+
 def _depth(value):
     if value is None:
         return 1
@@ -247,7 +298,7 @@ def _dependency_results(origin, reverse, depth, edges, clauses, documents, lines
 def find(root: Path,query=None,document_id=None,clause_id=None,domain=None,limit=20,text_query=None,*,
          offset=0,text_all=None,task=None,scope=None,dependencies=None,dependents=None,depth=None):
     root=Path(root)
-    if root.is_symlink() or not root.is_dir():raise LookupRootError('lookup root is not a plain directory')
+    if root.is_symlink() or root.is_junction() or not root.is_dir():raise LookupRootError('lookup root is not a plain directory')
     root=root.resolve()
     if type(limit) is not int or not 1<=limit<=100:raise LookupInputError('limit must be 1..100')
     if type(offset) is not int or offset<0:raise LookupInputError('offset must be a nonnegative integer')
@@ -269,26 +320,8 @@ def find(root: Path,query=None,document_id=None,clause_id=None,domain=None,limit
                               or any(type(v) is not str or not v.strip() or len(v)>256 for v in scope)):
         raise LookupInputError('--scope needs a list of document or DOCUMENT::CLAUSE IDs')
     task_terms = _task_terms(task) if task else None
-    def read(path):
-        parts=checked_path(path).parts
-        target=root
-        for part in parts:
-            target=target/part
-            if target.is_symlink():raise ValueError('symlink in lookup path: '+path)
-        if not target.is_file():raise LookupSourceMissing('lookup source missing: '+path)
-        return target.read_bytes()
-    release_version=validate_project_release(parse_json(read('project.json')))
-    docs=parse_json(read('registry/standards.json'))
-    cache={}
-    document_lines={}
-    def lines_for(path):
-        if path not in document_lines:
-            document_lines[path] = cache[path].splitlines(keepends=True)
-        return document_lines[path]
-    def normative(path):
-        cache[path]=read(path)
-        return cache[path]
-    validate_registry_bytes(docs,normative)
+    catalog = Catalog(root)
+    release_version, docs = catalog.version, catalog.documents
     if document_id is not None and document_id not in {doc['id'] for doc in docs}:
         raise LookupInputError('unknown exact document ID: '+str(document_id)+'; search the document registry with --query before selecting a document ID')
     if text_all is None:
@@ -313,12 +346,8 @@ def find(root: Path,query=None,document_id=None,clause_id=None,domain=None,limit
         if document_id and ident!=document_id:continue
         if domain and doc['domain'].casefold()!=domain.casefold():continue
         if needle and not any(needle in str(doc[key]).casefold() for key in ('id','title','path','domain')):continue
-        matching.append({'document_id':ident,'number':ident.rsplit('-',1)[1],
-                         'title':doc['title'],'version':doc['version'],
-                         'status':doc['status'],'path':prefix+doc['path'],
-                         'sha256':doc['sha256'],'domain':doc['domain']})
+        matching.append(document_result(doc, prefix))
     if clause_id or text_needles or graph or task:
-        clauses=parse_json(read('registry/requirements.json'))
         selected={doc['document_id']:doc for doc in matching}
         allowed = set(scope or ())
         if allowed:
@@ -327,13 +356,13 @@ def find(root: Path,query=None,document_id=None,clause_id=None,domain=None,limit
                 raise LookupInputError('unknown document ID in scope')
             selected = {key: doc for key, doc in selected.items() if key in scoped_docs}
         # Check every indexed clause for the selected documents before filtering.
-        validate_clause_registry(clauses,docs,lambda path:cache[path],set(selected))
+        clauses=catalog.clauses(set(selected))
         if allowed and not allowed <= ({doc['id'] for doc in docs} | {row['id'] for row in clauses}):
             raise LookupInputError('unknown exact clause ID in scope')
         if graph:
-            edges = read_dependencies(read, docs, clauses)
+            edges = catalog.dependencies(clauses)
             rows = list(_dependency_results(dependencies or dependents, dependents is not None,
-                                            depth, edges, clauses, selected, lines_for))
+                                            depth, edges, clauses, selected, catalog.lines))
             return {'version': release_version, 'total': len(rows), 'results': rows[offset:offset+limit]}
         results=[]
         for row in clauses:
@@ -341,12 +370,11 @@ def find(root: Path,query=None,document_id=None,clause_id=None,domain=None,limit
             doc=selected.get(row['document_id'])
             if doc is None:continue
             if allowed and row['id'] not in allowed and row['document_id'] not in allowed:continue
-            lines=lines_for(row['path'])
+            lines=catalog.lines(row['path'])
             normative_start,normative_end=row['normative_start_line'],row['normative_end_line']
             if task:
-                ranked = _rank_clause(row, doc, lines, task_terms)
-                if not ranked:continue
-                result = {**_qualified_result(doc, row, lines), **ranked}
+                result = task_result(row, doc, lines, task_terms)
+                if not result:continue
             else:
                 result=_clause_result(doc, row)
             if text_needles:
