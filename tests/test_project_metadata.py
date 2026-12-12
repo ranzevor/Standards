@@ -19,6 +19,21 @@ class ProjectMetadataTests(unittest.TestCase):
     def test_valid_stable_metadata(self):
         self.assertEqual(validate_project_metadata(self.project, self.entries)["adopted_documents"], 162)
 
+    def test_current_release_links_and_metadata_follow_project_version(self):
+        version = self.project["version"]
+        current = read_json(ROOT / "releases/current.json")
+        self.assertEqual(current["version"], version)
+        self.assertEqual(current["notes_path"], f"releases/v{version}.md")
+        self.assertTrue((ROOT / current["notes_path"]).is_file())
+        for name in ("README.md", "README.en.md", "guides/GETTING-STARTED.md", "guides/OFFLINE.md"):
+            with self.subTest(name=name):
+                page = (ROOT / name).read_text(encoding="utf-8")
+                self.assertIn(f"/releases/tag/v{version}", page)
+        adoption = (ROOT / "governance/ADOPTION.md").read_text(encoding="utf-8")
+        self.assertIn("](../releases/current.json)", adoption)
+        skill = (ROOT / "skills/ranzevor-standards/SKILL.md.in").read_text(encoding="utf-8")
+        self.assertIn(f'  version: "{version}"', skill.split("---", 2)[1].splitlines())
+
     def test_release_patch_is_independent_of_document_versions(self):
         for version in ('0.1.0', '0.1.1', '0.1.10', '0.2.0'):
             with self.subTest(version=version):
