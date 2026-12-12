@@ -57,6 +57,7 @@ class DependencyLookupTests(unittest.TestCase):
         self.assertEqual(edge['from']['id'], qualified(1))
         for endpoint in ('from', 'to'):
             row = edge[endpoint]
+            self.assertNotIn('preconditions', row)
             self.assertTrue(row['path'].startswith('references/standards/'))
             self.assertTrue((self.skill / row['path']).is_file())
             self.assertEqual((row['version'], row['line'], row['end_line']), ('0.1.0', 5, 6))
@@ -121,6 +122,14 @@ class DependencyLookupTests(unittest.TestCase):
         for invalid in [[], [{}], declarations[1:], declarations * 2, [declarations[0]] * 2]:
             with self.assertRaises(VerificationError):
                 verify_normative({**source, DECLARATIONS: canonical(invalid)})
+        with self.assertRaises(VerificationError):
+            verify_normative({**source, EDGES: b'[]', DECLARATIONS: b'[]'})
+        # Optional references cannot satisfy a declared necessary interface.
+        edges = json.loads(source[EDGES])
+        edges[0]['required'] = False
+        with self.assertRaises(VerificationError):
+            verify_normative({**source, EDGES: canonical(edges)})
+        verify_normative({**source, EDGES: canonical(edges), DECLARATIONS: canonical(declarations[1:])})
         for kind, prefix in [('source', 'source/'), ('agent-skill', 'references/')]:
             records, _, metadata = bundle_parts(source, kind)
             validate_manifest(metadata)

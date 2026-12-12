@@ -33,7 +33,7 @@ python -X utf8 -B scripts/lookup.py --task "PR 合并条件与发行准备" --sc
 
 - `id` 给出完整的 `文档ID::条款ID`。`clause_title` 为登记标题。核验合同覆盖前面的章节正文时，`section_heading` 给出章节起始行。
 - `task_matches` 列出检索词、实际命中文字和文件行号。`matched_excerpt` 展示主要命中附近的原文。与 `--text-query` 组合时，`matched_line` 和 `matched_excerpt` 仍对应第一个字面条件。
-- `preconditions` 仅在条款有明确的适用、主体与前提或输入与前置字段时列出相应内容。结合 `normative_start_line` 到 `normative_end_line` 的完整原文判断项目是否适用。
+- `preconditions` 保留条款中明确标注适用、前置、前提或触发的字段名和内容，包括 `触发/前置`、`主体、前置与输入` 等复合字段。未列出此项时仍需阅读原文。结合 `normative_start_line` 到 `normative_end_line` 的完整原文判断项目是否适用。
 
 ## 查询依赖和使用方
 
@@ -49,7 +49,7 @@ python -X utf8 -B scripts/lookup.py --dependencies STD-PG-009 --depth all
 | --- | --- |
 | `--dependencies` / `--dependents` | 二选一，接受准确文档 ID 或完整条款 ID。相同的局部编号可能见于多份文档。依赖查询独立使用，可加深度和分页参数。 |
 | `--depth` | 默认 1 层。正整数限制层数，`all` 展开全部可达关系。按层返回，同层按依赖登记顺序。 |
-| `from` / `to` | 始终从使用方指向提供方。两端都包含完整条款 ID、文档版本、路径、行段及摘要。 |
+| `from` / `to` | 始终从使用方指向提供方。两端都包含完整条款 ID、文档版本、路径、行段及摘要。条款自身的 `preconditions` 与接口的 `condition` 分开列出。 |
 | `condition` / `required` / `verification_owner` | 按实际项目判断触发条件，再核对该接口的必要性和核验责任。 |
 | `depth` / `total` | 到达该关系的最少层数与命中的关系总数。各条款只展开一次，汇合和回环的不同关系分别保留。 |
 

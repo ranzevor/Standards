@@ -152,8 +152,18 @@ def _clause_result(doc, row):
         'normative_start_line', 'normative_end_line', 'normative_sha256')}}
 
 
+def _preconditions(fields):
+    """Match explicit contract labels, including compound labels such as 触发/前置."""
+    labels = {'适用', '适用条件', '适用触发', '前置', '前提', '触发'}
+    return {key: value for key, value in fields.items()
+            if labels.intersection(re.split(r'[/、与和]', key))}
+
+
 def _qualified_result(doc, row, lines):
     result = {**_clause_result(doc, row), 'id': row['id'], 'clause_title': row['title']}
+    conditions = _preconditions(row['fields'])
+    if conditions:
+        result['preconditions'] = conditions
     if row['normative_start_line'] < row['line']:
         result['section_heading'] = _decode_physical_line(lines[row['normative_start_line'] - 1])
     return result
@@ -312,10 +322,6 @@ def find(root: Path,query=None,document_id=None,clause_id=None,domain=None,limit
                 ranked = _rank_clause(row, doc, lines, task_terms)
                 if not ranked:continue
                 result = {**_qualified_result(doc, row, lines), **ranked}
-                conditions = {key: value for key, value in row['fields'].items()
-                              if key.startswith(('适用', '主体与前提', '输入与前置'))}
-                if conditions:
-                    result['preconditions'] = conditions
             else:
                 result=_clause_result(doc, row)
             if text_needles:

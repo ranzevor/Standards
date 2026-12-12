@@ -8,7 +8,7 @@ import unittest
 
 from tests import test_skill_consumption
 from tests.test_release_bundle import fixture_source
-from tools.skill_lookup import LookupInputError, find
+from tools.skill_lookup import LookupInputError, _preconditions, find
 from tools.verify_release_bundle import VerificationError, canonical
 
 
@@ -59,6 +59,25 @@ class TaskLookupTests(unittest.TestCase):
         self.assertEqual([m['text_query'] for m in hit['term_matches']], ['发行', '条款'])
         self.assertEqual(hit['matched_line'], hit['term_matches'][0]['matched_line'])
         self.assertEqual(hit['task_matches'][0]['matched_text'], '变更提案')
+        self.assertNotIn('preconditions', hit)
+
+    def test_explicit_preconditions_preserve_all_registered_label_forms(self):
+        clauses = json.loads((ROOT / 'registry/requirements.json').read_bytes())
+        for row in clauses:
+            expected = {key: value for key, value in row['fields'].items()
+                        if any(marker in key for marker in ('适用', '前置', '前提', '触发'))}
+            self.assertEqual(_preconditions(row['fields']), expected, row['id'])
+        self.assertEqual(_preconditions({'完成条件': '验收通过', '失败后触发恢复': '恢复动作',
+                                         '不变量': '前置条件不得变更'}), {})
+
+    def test_compound_preconditions_are_returned_by_task_search(self):
+        expected = {'STD-L4-CLOUD-001::§01': '主体、前置与输入',
+                    'STD-PG-007::PGW-01': '输入与适用', 'STD-PG-007::PGW-02': '前置',
+                    'STD-L4-DESKTOP-001::DT4-01': '角色/前置/必要动作'}
+        result = find(ROOT, task='执行范围 工作区 仓库 控件', scope=list(expected))
+        self.assertEqual({hit['id'] for hit in result['results']}, set(expected))
+        for hit in result['results']:
+            self.assertIn(expected[hit['id']], hit['preconditions'])
 
     def test_invalid_or_ambiguous_filters_do_not_broaden_search(self):
         for value in [' ', 'x' * 257, 'foo\nbar', 'a\0b', '!?', 7, False]:
@@ -108,6 +127,7 @@ class TaskLookupTests(unittest.TestCase):
         self.assertLess(hit['matched_line'], hit['line'])
         cli = find(ROOT, task='CLI 并发输出与完整性', domain='cli-sdk', limit=1)
         self.assertEqual(cli['results'][0]['id'], 'STD-L4-CLI-SDK-003::CLI-PROC-03')
+        self.assertEqual(cli['results'][0]['preconditions'], {'触发/前置': 'CLI输出供人或程序消费。'})
 
 
 if __name__ == '__main__':

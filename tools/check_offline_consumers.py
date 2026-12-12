@@ -106,6 +106,8 @@ def check_task_commands(command, label, script, base, cwd, version, edges):
             endpoint = matches[0][side]
             require(digest_of_file(base / endpoint['path']) == endpoint['sha256'] == expected[side + '_sha256'],
                     label + ' dependency path or reference mismatch')
+            require('输入与前置' in endpoint.get('preconditions', {}),
+                    label + ' missing clause preconditions on dependency endpoint')
 
 
 def run(source_archive, skill_archive, evidence_dir):

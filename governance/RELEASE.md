@@ -30,7 +30,7 @@ Standards 的发行集合版本由 [project.json](../project.json) 和 [当前�
 
 Source 和 Agent Skill 共用检索脚本。新参数分别启用任务排序与依赖遍历。目录、条款和字面查询沿用原有参数、结果字段与登记顺序。任务限定范围来自本次查询参数，不写入项目采用记录。
 
-从 0.3.0 起，两种发行包都包含 `registry/technical-dependencies.json` 与 `registry/interface-requirements.json`。构建和验包时，逐条核对依赖的两端身份、目标锚点、接口和触发条件。早期版本按其原有清单要求验包。
+从 0.3.0 起，两种发行包都包含 `registry/technical-dependencies.json` 与 `registry/interface-requirements.json`。当前规范集合已有必要消费点，两份登记均应非空。构建和验包时，逐条核对依赖的两端身份和目标锚点，仅用必要依赖核对消费声明中的接口和触发条件。早期版本按其原有清单要求验包。
 
 ## 变更与审查
 

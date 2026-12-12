@@ -615,6 +615,7 @@ def validate_dependency_registry(edges, declarations, documents, clauses):
     """Bind each declared interface to its registered consumer and provider."""
     fail_if(type(edges) is not list or type(declarations) is not list,
             'invalid dependency registries')
+    fail_if(not edges or not declarations, 'current corpus requires declared interfaces')
     by_id = {doc['id']: doc for doc in documents}
     by_clause = {(row['document_id'], row['clause_id']): row for row in clauses}
     fields = ('document_id', 'clause_id', 'interface', 'condition')
@@ -647,7 +648,8 @@ def validate_dependency_registry(edges, declarations, documents, clauses):
         key = (source, target, edge['interface'])
         fail_if(key in seen, 'duplicate graph edge identity')
         seen.add(key)
-        actual[(*source, edge['interface'], edge['condition'])] += 1
+        if edge['required']:
+            actual[(*source, edge['interface'], edge['condition'])] += 1
     fail_if(actual != expected, 'dependency and interface declarations differ')
     return edges
 
