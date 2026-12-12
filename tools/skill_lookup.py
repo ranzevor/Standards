@@ -60,6 +60,10 @@ def _matched_excerpt(text: str, start: int, end: int, limit: int = 240) -> str:
 
 
 # The alternatives are vocabulary, never a mapping from tasks to obligations.
+_EXIT_CODES = ('exit code', 'exit status', 'return code', 'returncode',
+               '命令行退出码', '命令退出码', '命令返回码', '退出码', '返回码', '退出状态', '退出代码', '退出传播')
+_PROCESS_TITLE = re.compile(r'(?<![a-z0-9_])(?:cli|shell|powershell)(?![a-z0-9_])|命令行|子进程', re.I)
+_EXIT_HEADING = re.compile(r'退出|(?<![a-z0-9_])exit(?![a-z0-9_])', re.I)
 _ALTERNATIVES = (
     ('pr', 'pull request', '合并请求', '变更提案'),
     ('merge', '合并'), ('review', '审查', '评审'), ('release', '发行', '发布'),
@@ -67,14 +71,21 @@ _ALTERNATIVES = (
     ('ci', '持续集成', '质量门禁'), ('rollback', '回滚', '回退'),
     ('backup', '备份'), ('restore', '恢复'), ('database', '数据库'),
     ('test', '测试'), ('deploy', '部署'), ('dependency', '依赖'),
+    ('subprocess', 'child process', '子进程'),
+    _EXIT_CODES, ('nonzero', 'non-zero', '非零'),
+    ('required check', 'required checks', '必要检查', '必需检查'),
+    ('not run', 'not-run', '未执行', '未运行'), ('skipped', '跳过'),
 )
 _ALIASES = {word: group for group in _ALTERNATIVES for word in group}
-_TASK_TOKEN = re.compile(r'(?:pull request|release readiness)(?![a-z0-9_])|[a-z0-9]+(?:[-_][a-z0-9]+)*|§\d+|[\u3400-\u9fff]+')
+_PHRASES = sorted((word for word in _ALIASES if ' ' in word), key=len, reverse=True)
+_TASK_TOKEN = re.compile(
+    r'(?:' + '|'.join(map(re.escape, _PHRASES)) + r')(?![a-z0-9_-])'
+    r'|[a-z0-9]+(?:[-_][a-z0-9]+)*|§\d+|[\u3400-\u9fff]+')
 _FILLER = re.compile(r'这个|是否|能否|可以|判断|需要|如何|哪些|进行|以及|怎么|对于|我们|的|与|和')
 _KEYWORDS = re.compile('(' + '|'.join(sorted(
     [word for word in _ALIASES if not word.isascii()] + ['检查', '条件', '处理', '完整性'],
     key=len, reverse=True)) + ')')
-_GENERAL = {'检查', '条件', '处理', '正式'}
+_GENERAL = {'检查', '条件', '处理', '正式', '实际', '真实'}
 
 
 def _task_terms(task):
@@ -82,7 +93,8 @@ def _task_terms(task):
     if any(c in task for c in '\0\r\n'):
         raise LookupInputError('task must be a single line')
     terms = {}
-    for token in _TASK_TOKEN.findall(_FILLER.sub(' ', task.casefold())):
+    normalized = ' '.join(task.casefold().split())
+    for token in _TASK_TOKEN.findall(_FILLER.sub(' ', normalized)):
         if token in ('the', 'a', 'an', 'and', 'or', 'to', 'for', 'is', 'can', 'this'):
             continue
         chinese = '\u3400' <= token[0] <= '\u9fff'
@@ -92,9 +104,12 @@ def _task_terms(task):
                 continue
             parts.append(part)
             if part in _ALIASES:
-                # A compound can also carry an independent concept, e.g. 发行 in 发行准备.
-                parts.extend(word for word in _ALIASES if word != part and word in part)
-            elif chinese and len(part) >= 4 and part not in _ALIASES:
+                # Keep 发行 in 发行准备 and release in release readiness, but never PR in subprocess.
+                if chinese:
+                    parts.extend(word for word in _ALIASES if word != part and word in part)
+                else:
+                    parts.extend(word for word in part.split() if word != part and word in _ALIASES)
+            elif chinese and len(part) >= 4:
                 parts.extend(part[i:i+2] for i in range(0, len(part)-1, 2))
         for term in parts:
             group = _ALIASES.get(term, (term,))
@@ -130,6 +145,14 @@ def _rank_clause(row, doc, lines, terms):
             heading = number in (start, row['line'])
             if hit is None or heading:
                 hit = (heading, number, match)
+        # CLI headings can discuss exit semantics without the word "code".
+        # A bare 退出 in a product lifecycle or account clause is not an exit code.
+        if hit is None and term in _EXIT_CODES and _PROCESS_TITLE.search(doc['title']):
+            for number in (row['line'], start):
+                match = _EXIT_HEADING.search(body[number - start])
+                if match:
+                    hit, count = (True, number, match), 1
+                    break
         if hit is None:
             continue
         heading, number, match = hit
@@ -240,9 +263,11 @@ def find(root: Path,query=None,document_id=None,clause_id=None,domain=None,limit
         depth = _depth(depth)
     elif depth is not None:
         raise LookupInputError('depth requires dependencies or dependents')
-    if scope is not None and (not task or type(scope) not in (list, tuple) or not scope
+    if scope is not None and not task:
+        raise LookupInputError('--scope requires --task. Use --document-id and --clause-id for an exact lookup')
+    if scope is not None and (type(scope) not in (list, tuple) or not scope
                               or any(type(v) is not str or not v.strip() or len(v)>256 for v in scope)):
-        raise LookupInputError('scope needs a task and a list of document or DOCUMENT::CLAUSE IDs')
+        raise LookupInputError('--scope needs a list of document or DOCUMENT::CLAUSE IDs')
     task_terms = _task_terms(task) if task else None
     def read(path):
         parts=checked_path(path).parts
@@ -374,7 +399,7 @@ def main(argv=None):
     parser.add_argument('--clause-id',help='Exact clause ID within selected documents; zero matches do not prove inapplicability');parser.add_argument('--domain')
     parser.add_argument('--text-query',action='append',help='Literal text in a verified clause; repeat for AND matching inside one clause (up to 8)')
     parser.add_argument('--task',help='Rank verified clause candidates by task terms and aliases')
-    parser.add_argument('--scope',metavar='ID',action='append',help='Limit task candidates to DOCUMENT or DOCUMENT::CLAUSE (repeatable)')
+    parser.add_argument('--scope',metavar='ID',action='append',help='Requires --task. Limit candidates to DOCUMENT or DOCUMENT::CLAUSE (repeatable)')
     parser.add_argument('--dependencies',metavar='ID',help='Interfaces required by DOCUMENT or DOCUMENT::CLAUSE')
     parser.add_argument('--dependents',metavar='ID',help='Consumers of DOCUMENT or DOCUMENT::CLAUSE')
     parser.add_argument('--depth',help='Dependency hops (default 1), or all for the reachable graph')

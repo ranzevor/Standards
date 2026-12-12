@@ -1,6 +1,6 @@
 {
   "schema": "standards-release/1",
-  "version": "0.3.0",
-  "previous_version": "0.2.3",
-  "notes_path": "releases/v0.3.0.md"
+  "version": "0.3.1",
+  "previous_version": "0.3.0",
+  "notes_path": "releases/v0.3.1.md"
 }
