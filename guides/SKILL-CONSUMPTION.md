@@ -16,6 +16,45 @@
 
 `--query` 仅检索 ID、标题、路径和领域，不检查正文；`--text-query` 是条款文本的大小写不敏感精确子串匹配，不是语义搜索。没有命中的结果不能被解释为规范不适用。避免根据猜测的文件名、编号或旧记忆直接执行。
 
+## 从任务查找候选条款
+
+以下命令从 Agent Skill 根目录运行。使用 Source 包时，在 `source/` 目录将 `scripts/lookup.py` 换成 `tools/skill_lookup.py`。
+
+```sh
+python -X utf8 -B scripts/lookup.py --task "检查这个 GitHub PR 是否可以合并，并判断合并后能否正式发行" --limit 5
+python -X utf8 -B scripts/lookup.py --task "PR 合并条件与发行准备" --scope STD-PG-009 --scope STD-PG-015::PGV-02
+```
+
+第一条会找到 `STD-PG-009::PGC-05`（合并前置和并发保护）和 `STD-PG-015::PGV-02`（发行清单和准备门禁）等候选。分别读取两处原文，核实集成对象和检查状态，再核对本次拟分发的文件、许可和发行决定。
+
+第二条只在一个文档和一个指定条款中查找。多次 `--scope` 取并集，再与 `--domain`、`--query`、`--document-id`、`--clause-id` 和 `--text-query` 的过滤结果取交集。范围只用于本次任务检索。它不会读取或改写项目采用决定。
+
+`--task` 接受一行最多 256 个字符的任务描述。脚本在本地拆分中文词组和英文单词，识别 PR / pull request / 变更提案、release / 发行 / 发布等常用别名。条款标题、所属章节标题、正文命中行数和文档标题影响排序。按 `score` 降序返回，同分保持登记顺序。分数只用于本次查询内排序。
+
+- `id` 给出完整的 `文档ID::条款ID`。`clause_title` 为登记标题。核验合同覆盖前面的章节正文时，`section_heading` 给出章节起始行。
+- `task_matches` 列出检索词、实际命中文字和文件行号。`matched_excerpt` 展示主要命中附近的原文。与 `--text-query` 组合时，`matched_line` 和 `matched_excerpt` 仍对应第一个字面条件。
+- `preconditions` 保留条款中明确标注适用、前置、前提或触发的字段名和内容，包括 `触发/前置`、`主体、前置与输入` 等复合字段。未列出此项时仍需阅读原文。结合 `normative_start_line` 到 `normative_end_line` 的完整原文判断项目是否适用。
+
+## 查询依赖和使用方
+
+```sh
+python -X utf8 -B scripts/lookup.py --dependencies STD-PG-015::PGV-02
+python -X utf8 -B scripts/lookup.py --dependents STD-PG-011::PGQ-04 --depth 2
+python -X utf8 -B scripts/lookup.py --dependencies STD-PG-009 --depth all
+```
+
+第一条列出发行准备所需的两个接口。向指定受众授予材料使用范围时，查看 `STD-PG-014::PGL-03`。根据必要检查决定发行准备状态时，查看 `STD-PG-011::PGQ-04`。第二条反查哪些条款使用这些检查结果，第二层包含经由发行准备条款关联的 `STD-PG-017::PGM-03`。第三条从整份文档的所有条款出发，展开可达的技术依赖。
+
+| 参数或结果 | 读法 |
+| --- | --- |
+| `--dependencies` / `--dependents` | 二选一，接受准确文档 ID 或完整条款 ID。相同的局部编号可能见于多份文档。依赖查询独立使用，可加深度和分页参数。 |
+| `--depth` | 默认 1 层。正整数限制层数，`all` 展开全部可达关系。按层返回，同层按依赖登记顺序。 |
+| `from` / `to` | 始终从使用方指向提供方。两端都包含完整条款 ID、文档版本、路径、行段及摘要。条款自身的 `preconditions` 与接口的 `condition` 分开列出。 |
+| `condition` / `required` / `verification_owner` | 按实际项目判断触发条件，再核对该接口的必要性和核验责任。 |
+| `depth` / `total` | 到达该关系的最少层数与命中的关系总数。各条款只展开一次，汇合和回环的不同关系分别保留。 |
+
+查询只遍历 `registry/technical-dependencies.json` 中的关系，并与 `registry/interface-requirements.json` 核对。普通文内链接不参与遍历。合法起点没有已登记关系时返回空结果。起点无法识别、登记文件缺失或两端身份不一致时查询失败，可用 `--error-json` 查看分类。
+
 ## 连续读取检索结果
 
 先限定领域或文档，再搜索正文。例如：
@@ -33,7 +72,7 @@ python -X utf8 -B scripts/lookup.py --document-id STD-L4-AI-AGENT-002 --text-que
 
 重复条件在同一个经校验的条款规范段内按 AND 匹配，可以位于不同行；多条件结果增加 `term_matches`，分别给出各词的原文行号和片段，原有 `matched_line`、`matched_excerpt` 对应第一个条件。最多 8 个条件，单条件输出保持不变。精确子串条件不执行语义补全。
 
-输出保持 `version`、`total`、`results` 三个字段；`total` 不受分页影响。`--offset` 是非负整数，默认 0；`--limit` 仍为 1–100。按登记顺序返回，偏移在全部过滤后应用，超过总数返回空数组。继续读取时将偏移增加实际返回条数，直到达到 `total` 或返回空数组。不要在翻页中途替换发行包或改变过滤条件；版本更新后从第一页开始。分页不会跳过所选文档的索引校验。
+输出保持 `version`、`total`、`results` 三个字段。`total` 不受分页影响。`--offset` 是非负整数，默认 0。`--limit` 仍为 1–100。目录、条款和字面查询按登记顺序返回。所有模式都在校验、过滤和排序后应用偏移，超过总数返回空数组。继续读取时将偏移增加实际返回条数，直到达到 `total` 或返回空数组。翻页时保持相同发行包与查询条件，版本更新后从第一页开始。
 
 在项目目录工作时，用宿主实际加载的 `SKILL.md` 路径定位 Skill 根目录，并使用脚本绝对路径；返回的 `references/...` 路径相对于 Skill 根目录，不相对于项目工作目录。安装与首个任务见 [宿主使用说明](SKILL-INSTALLATION.md)。
 

@@ -157,8 +157,8 @@
     },
     {
       "path": "sources/project-governance/documentation-rights.json",
-      "sha256": "a6c92e5b092caf200bd9c0c218bac5c3c2076993cff09ef3f79bd1384f9c30a0",
-      "bytes": 20077,
+      "sha256": "5bf02592459f42cb42c7c82d32fed7012af05215823991124244bf5acbb0c139",
+      "bytes": 20260,
       "kind": "source-claims-and-interfaces",
       "license_status": "CC-BY-4.0-project-authored-metadata; third-party-material-excluded",
       "public_redistribution_authorized": true,
@@ -12508,7 +12508,7 @@
         {
           "label": "有限来源命题与已读范围",
           "path": "sources/project-governance/documentation-rights.json",
-          "sha256": "a6c92e5b092caf200bd9c0c218bac5c3c2076993cff09ef3f79bd1384f9c30a0",
+          "sha256": "5bf02592459f42cb42c7c82d32fed7012af05215823991124244bf5acbb0c139",
           "relationship": "local-source-interface"
         },
         {
@@ -12526,7 +12526,7 @@
         {
           "label": "有限来源命题与已读范围",
           "path": "sources/project-governance/documentation-rights.json",
-          "sha256": "a6c92e5b092caf200bd9c0c218bac5c3c2076993cff09ef3f79bd1384f9c30a0",
+          "sha256": "5bf02592459f42cb42c7c82d32fed7012af05215823991124244bf5acbb0c139",
           "relationship": "local-source-interface"
         }
       ]
@@ -12595,7 +12595,7 @@
         {
           "label": "有限来源命题与已读范围",
           "path": "sources/project-governance/documentation-rights.json",
-          "sha256": "a6c92e5b092caf200bd9c0c218bac5c3c2076993cff09ef3f79bd1384f9c30a0",
+          "sha256": "5bf02592459f42cb42c7c82d32fed7012af05215823991124244bf5acbb0c139",
           "relationship": "local-source-interface"
         }
       ]

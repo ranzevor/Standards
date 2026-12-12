@@ -17,7 +17,7 @@ import sys
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools.verify_release_bundle import digest_of_file, verify_directory, verify_zip
+from tools.verify_release_bundle import digest_of_file, requires_dependencies, verify_directory, verify_zip
 
 
 class ConsumerCheckError(ValueError):
@@ -64,6 +64,50 @@ def check_project_commands(command, label, root, cwd):
             and project.get('authority_authenticated') is False
             and project.get('independent_review_authenticated') is False,
             label + ' governance example has an inconsistent decision or result')
+
+
+def check_task_commands(command, label, script, base, cwd, version, edges):
+    """Follow an actual release task to its providers, then back to its consumers."""
+    release = 'STD-PG-015::PGV-02'
+    quality = 'STD-PG-011::PGQ-04'
+    expected = next(edge for edge in edges if edge['from_document'] + '::' + edge['from_clause'] == release
+                    and edge['to_document'] + '::' + edge['to_clause'] == quality)
+
+    def lookup(name, args):
+        result = command(label + '-' + name, script, args, cwd, stdio_encoding='ascii')
+        require(result['version'] == version and result['total'] >= len(result['results']) > 0,
+                label + ' unexpected result for ' + name)
+        return result['results']
+
+    hits = lookup('task', ['--task', 'GitHub PR merge and release readiness', '--scope', 'STD-PG-009',
+                           '--scope', 'STD-PG-015', '--limit', '5'])
+    require({release, 'STD-PG-009::PGC-05'} <= {hit['id'] for hit in hits}
+            and all(hit['document_id'] in ('STD-PG-009', 'STD-PG-015') for hit in hits),
+            label + ' missing or out-of-scope task candidates')
+    for hit in hits:
+        lines = (base / hit['path']).read_bytes().splitlines()
+        require(hit['task_matches'] and all(
+            hit['normative_start_line'] <= m['matched_line'] <= hit['normative_end_line']
+            and m['matched_text'] in lines[m['matched_line'] - 1].decode('utf-8')
+            for m in hit['task_matches']), label + ' task terms do not identify source lines')
+
+    forward = lookup('dependencies', ['--dependencies', release])
+    reverse = lookup('dependents', ['--dependents', quality, '--depth', '2'])
+    require(any(row['depth'] == 2 and row['from']['id'] == 'STD-PG-017::PGM-03'
+                and row['to']['id'] == release for row in reverse),
+            label + ' missing second-level consumer')
+    for rows in (forward, reverse):
+        matches = [row for row in rows if row['from']['id'] == release and row['to']['id'] == quality]
+        require(len(matches) == 1 and matches[0]['depth'] == 1
+                and all(matches[0][key] == expected[key] for key in
+                        ('interface', 'condition', 'required', 'verification_owner')),
+                label + ' dependency orientation or interface mismatch')
+        for side in ('from', 'to'):
+            endpoint = matches[0][side]
+            require(digest_of_file(base / endpoint['path']) == endpoint['sha256'] == expected[side + '_sha256'],
+                    label + ' dependency path or reference mismatch')
+            require('输入与前置' in endpoint.get('preconditions', {}),
+                    label + ' missing clause preconditions on dependency endpoint')
 
 
 def run(source_archive, skill_archive, evidence_dir):
@@ -194,6 +238,10 @@ def run(source_archive, skill_archive, evidence_dir):
             path = base / row['path']
             require(path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == document['sha256'],
                     'lookup path does not identify the expected consumer file')
+            if requires_dependencies(record['version']):
+                edges = json.loads((source / 'registry/technical-dependencies.json').read_bytes())
+                check_task_commands(command, ident.removesuffix('-lookup'), script, base, foreign_cwd,
+                                    record['version'], edges)
 
         # Exercise substantive text in the middle and at the end of a real clause.
         clause_lines = (source / clause['path']).read_bytes().splitlines(keepends=True)

@@ -6,14 +6,14 @@
 
 | 制品 | 内容 | 解包入口 |
 | --- | --- | --- |
-| `Standards-v0.2.3-source.zip` | 规范、指南、索引、模板、检查工具与测试 | `Standards-v0.2.3/source/` |
-| `Standards-v0.2.3-agent-skill.zip` | Agent Skill、规范引用与离线检索脚本 | 包内根目录的 Skill 说明文件 |
+| `Standards-v0.3.0-source.zip` | 规范、指南、索引、模板、检查工具与测试 | `Standards-v0.3.0/source/` |
+| `Standards-v0.3.0-agent-skill.zip` | Agent Skill、规范引用与离线检索脚本 | 包内根目录的 Skill 说明文件 |
 | `BUILD-REPORT.json` | 来源提交、源码集合身份与两类包的验证结果 | 与发行附件一起获取 |
 | `SHA256SUMS.txt` | 两个 ZIP 与 BUILD-REPORT 的 SHA-256 | 与发行附件一起获取 |
 
 ## 从公开发行入口首次使用
 
-前置条件为 Python 3.12。Source 包只使用 Python 标准库，不需要安装第三方依赖，也不读取账号、凭据或环境变量。浏览器可代替下列下载命令；文件仍应来自同一 [Standards v0.2.3 Release](https://github.com/ranzevor/Standards/releases/tag/v0.2.3)。
+前置条件为 Python 3.12。Source 包只使用 Python 标准库，不需要安装第三方依赖，也不读取账号、凭据或环境变量。浏览器可代替下列下载命令；文件仍应来自同一 [Standards v0.3.0 Release](https://github.com/ranzevor/Standards/releases/tag/v0.3.0)。
 
 ### Windows PowerShell
 
@@ -22,7 +22,7 @@
 ```powershell
 & {
     $ErrorActionPreference = 'Stop'
-    $version = '0.2.3'
+    $version = '0.3.0'
     $base = "https://github.com/ranzevor/Standards/releases/download/v$version"
     Invoke-WebRequest "$base/Standards-v$version-source.zip" -OutFile "Standards-v$version-source.zip"
     Invoke-WebRequest "$base/SHA256SUMS.txt" -OutFile 'SHA256SUMS.txt'
@@ -57,7 +57,7 @@
 ```sh
 (
   set -eu
-  version='0.2.3'
+  version='0.3.0'
   base="https://github.com/ranzevor/Standards/releases/download/v${version}"
   curl -fL "$base/Standards-v${version}-source.zip" -o "Standards-v${version}-source.zip"
   curl -fL "$base/SHA256SUMS.txt" -o SHA256SUMS.txt
@@ -82,15 +82,15 @@ python -X utf8 -B checks/generate_index.py --check
 python -X utf8 -B checks/validate_all.py
 python -X utf8 -B -m unittest discover -s tests -v
 python -X utf8 -B tools/build_release_bundle.py --output ../Standards-release-assets --source-commit "$(git rev-parse HEAD)"
-python -X utf8 -B tools/verify_release_bundle.py ../Standards-release-assets/Standards-v0.2.3-source.zip
-python -X utf8 -B tools/verify_release_bundle.py ../Standards-release-assets/Standards-v0.2.3-agent-skill.zip
+python -X utf8 -B tools/verify_release_bundle.py ../Standards-release-assets/Standards-v0.3.0-source.zip
+python -X utf8 -B tools/verify_release_bundle.py ../Standards-release-assets/Standards-v0.3.0-agent-skill.zip
 ```
 
-上面的包名以 0.2.3 为示例，使用其他发行版本时替换为项目元数据中的准确版本。构建命令采用 POSIX shell；PowerShell 可先以 `git rev-parse HEAD` 取得提交，再把完整值传入 `--source-commit`。
+上面的包名以 0.3.0 为示例，使用其他发行版本时替换为项目元数据中的准确版本。构建命令采用 POSIX shell；PowerShell 可先以 `git rev-parse HEAD` 取得提交，再把完整值传入 `--source-commit`。
 
 构建输出必须位于源码目录之外。构建过程验证全部正文身份，生成两个确定性 ZIP 以及摘要清单。`BUILD-REPORT.json` 记录本次构建与文件验证结果。
 
-Source 包解压后，在 `Standards-v0.2.3/` 执行 `python verify.py`，再进入 `source/` 执行源码检查。
+Source 包解压后，在 `Standards-v0.3.0/` 执行 `python verify.py`，再进入 `source/` 执行源码检查。
 
 ## Agent Skill
 
@@ -104,7 +104,9 @@ python -X utf8 -B scripts/lookup.py --query "Agent"
 python -X utf8 -B scripts/lookup.py --document-id STD-L0-001 --clause-id ARC-01
 ```
 
-检索可使用 `--query`、`--document-id`、`--clause-id`、`--domain`、`--limit` 和 `--offset`。`--offset` 默认为 0，表示跳过多少条已过滤结果；`total` 始终是完整命中数。分页期间保持同一发行副本与查询条件，后续页使用前一偏移加实际返回条数，结果为空时结束。结果提供文档身份、路径与条款行段；按任务读取适用条件、具体要求和必要依赖。源码中可直接使用 `python tools/skill_lookup.py`。
+目录和条款查询可使用 `--query`、`--document-id`、`--clause-id`、`--domain`、`--text-query`。按任务查找候选时用 `--task`，可重复使用 `--scope` 限定范围。用 `--dependencies` 查询所需接口，用 `--dependents` 反查使用方。示例见[任务检索与依赖查询](SKILL-CONSUMPTION.md)。在源码目录中使用 `python tools/skill_lookup.py`。
+
+所有查询均可用 `--limit` 和 `--offset` 分页。`--offset` 默认为 0，表示跳过多少条已排序结果。`total` 始终是完整命中数。分页期间保持同一发行副本与查询条件，后续页使用前一偏移加实际返回条数，结果为空时结束。
 
 本地构建不发布；受审查的发行配置合入 `main` 后，工作流可在验证通过后创建 Tag 和 Release，具体条件见[发行治理](../governance/RELEASE.md)。自动发布环境不可用时，维护者按同一份准确提交与制品清单手动发布。从正式发行入口取得制品，并核对同一版本的 SHA-256 清单。发现文件、清单或摘要不一致时，重新取得完整制品。
 

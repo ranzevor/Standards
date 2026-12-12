@@ -1,6 +1,7 @@
 """Verify Standards release file identities in ZIPs or unpacked directories."""
 from __future__ import annotations
 import argparse
+from collections import Counter
 from datetime import date
 import hashlib
 import json
@@ -20,6 +21,8 @@ RELEASE_VERSION_PATTERN = r'(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9
 MAX_FILES = 5000
 MAX_BYTES = 600_000_000
 MAX_MANIFEST_BYTES = 4_000_000
+DEPENDENCIES = 'registry/technical-dependencies.json'
+INTERFACES = 'registry/interface-requirements.json'
 REGISTRY_FIELDS = {'id','title','path','domain','version','status','language','effective_date','sha256'}
 MANIFEST_FIELDS = {'schema','kind','root','version','normative_language','document_count',
                    'adopted_document_count','current_snapshot_sha256','source_tree_sha256',
@@ -41,6 +44,11 @@ def valid_version(value):
 def valid_release_version(value):
     """Distribution version, independent of individual normative documents."""
     return isinstance(value, str) and re.fullmatch(RELEASE_VERSION_PATTERN, value) is not None
+
+
+def requires_dependencies(version):
+    """The offline graph is part of the distribution contract since 0.3.0."""
+    return tuple(map(int, version.split('.'))) >= (0, 3, 0)
 
 
 def valid_date(value):
@@ -202,6 +210,8 @@ def validate_manifest(manifest):
     required={prefix+name for name in ('registry/standards.json','registry/requirements.json',
               'LICENSE','LICENSES/Apache-2.0.txt','LICENSES/CC-BY-4.0.txt','LICENSE-NOTICE.md',
               'NOTICE.md','project.json','releases/current.json')}
+    if requires_dependencies(version):
+        required.update((prefix+DEPENDENCIES, prefix+INTERFACES))
     fail_if(not (required|wrappers)<=paths,'bundle required files missing')
     source_rows=sorted((row['path'][len(prefix):],row['bytes'],row['sha256'])
                        for row in entries if row['path'].startswith(prefix))
@@ -595,6 +605,60 @@ def validate_clause_registry(clauses, documents, read_file, document_ids=None):
     return clauses
 
 
+def heading_slug(value):
+    value = re.sub(r'\[([^]]+)\]\([^)]+\)', r'\1', value)
+    value = re.sub(r'<[^>]+>', '', value).replace('`','').replace('*','').replace('_','')
+    return re.sub(r'[^\w\-\u4e00-\u9fff ]', '', value.lower()).replace(' ', '-')
+
+
+def validate_dependency_registry(edges, declarations, documents, clauses):
+    """Bind each declared interface to its registered consumer and provider."""
+    fail_if(type(edges) is not list or type(declarations) is not list,
+            'invalid dependency registries')
+    fail_if(not edges or not declarations, 'current corpus requires declared interfaces')
+    by_id = {doc['id']: doc for doc in documents}
+    by_clause = {(row['document_id'], row['clause_id']): row for row in clauses}
+    fields = ('document_id', 'clause_id', 'interface', 'condition')
+    expected, actual = Counter(), Counter()
+    for row in declarations:
+        fail_if(type(row) is not dict or set(row) != set(fields) or
+                any(type(value) is not str or not value.strip() for value in row.values()),
+                'invalid interface declaration')
+        expected[tuple(row[key] for key in fields)] += 1
+
+    edge_fields = ('from_document', 'from_clause', 'from_path', 'from_sha256',
+                   'to_document', 'to_clause', 'to_path', 'to_sha256', 'to_version', 'to_anchor',
+                   'condition', 'interface', 'verification_owner', 'state', 'family', 'semantic_basis')
+    seen = set()
+    for edge in edges:
+        fail_if(type(edge) is not dict or type(edge.get('required')) is not bool or
+                any(type(edge.get(key)) is not str or not edge[key].strip() for key in edge_fields),
+                'invalid technical dependency')
+        source = (edge['from_document'], edge['from_clause'])
+        target = (edge['to_document'], edge['to_clause'])
+        fail_if(source not in by_clause or target not in by_clause or
+                source[0] not in by_id or target[0] not in by_id, 'graph references unknown clause')
+        consumer, provider = by_id[source[0]], by_id[target[0]]
+        fail_if(edge['from_path'] != consumer['path'] or edge['from_sha256'] != consumer['sha256']
+                or edge['to_path'] != provider['path'] or edge['to_sha256'] != provider['sha256']
+                or edge['to_version'] != provider['version']
+                or edge['to_anchor'] != heading_slug(by_clause[target]['heading']),
+                'graph endpoint identity drift')
+        fail_if(edge['state'] != 'adopted-technical-reference', 'dependency reference state mismatch')
+        key = (source, target, edge['interface'])
+        fail_if(key in seen, 'duplicate graph edge identity')
+        seen.add(key)
+        if edge['required']:
+            actual[(*source, edge['interface'], edge['condition'])] += 1
+    fail_if(actual != expected, 'dependency and interface declarations differ')
+    return edges
+
+
+def read_dependencies(read_file, documents, clauses):
+    return validate_dependency_registry(parse_json(read_file(DEPENDENCIES)),
+                                        parse_json(read_file(INTERFACES)), documents, clauses)
+
+
 def validate_adopted_bytes(manifest,read_file):
     prefix='source/' if manifest['kind']=='source' else 'references/'
     version=manifest['version']
@@ -621,8 +685,10 @@ def validate_adopted_bytes(manifest,read_file):
                 'wrapper differs from packaged source: '+wrapper)
     registry=parse_json(read_file(prefix+'registry/standards.json'))
     summary,paths=validate_registry_bytes(registry,lambda path:read_file(prefix+path))
-    validate_clause_registry(parse_json(read_file(prefix+'registry/requirements.json')),
-                             registry,lambda path:read_file(prefix+path))
+    clauses=validate_clause_registry(parse_json(read_file(prefix+'registry/requirements.json')),
+                                     registry,lambda path:read_file(prefix+path))
+    if requires_dependencies(version):
+        read_dependencies(lambda path:read_file(prefix+path), registry, clauses)
     listed={row['path'][len(prefix):] for row in manifest['files']
             if row['path'].startswith(prefix+'standards/') and row['path'].endswith('.md')
             and PurePosixPath(row['path']).name!='README.md'}

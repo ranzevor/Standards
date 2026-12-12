@@ -5,7 +5,7 @@ license: references/LICENSE
 compatibility: Offline Markdown and JSON; Python 3.12 standard library for optional verified clause lookup and bundle checks.
 metadata:
   author: Ranzevor
-  version: "0.2.3"
+  version: "0.3.0"
   normative_language: zh-Hans
 ---
 
@@ -30,7 +30,12 @@ python -X utf8 -B scripts/verify_bundle.py
 python -X utf8 -B scripts/lookup.py --query "Agent"
 python -X utf8 -B scripts/lookup.py --document-id STD-PG-005 --clause-id PGE-05
 python -X utf8 -B scripts/lookup.py --document-id STD-L4-AI-AGENT-002 --text-query "授权" --limit 5
+python -X utf8 -B scripts/lookup.py --task "PR 合并条件与发行准备" --limit 5
+python -X utf8 -B scripts/lookup.py --dependencies STD-PG-015::PGV-02
+python -X utf8 -B scripts/lookup.py --dependents STD-PG-011::PGQ-04 --depth 2
 ```
+
+不知道条款 ID 时，用 `--task` 按任务词项和常用别名查找候选。用 `--scope` 指定一个或多个文档或完整条款 ID。读取 `task_matches` 指向的原文，再核对适用条件。`--dependencies` 查所需接口，`--dependents` 反查使用方。`from` 始终是使用方，`to` 是提供方。按 `condition` 和项目事实判断每项依赖是否触发。具体示例见[任务检索与依赖查询](references/guides/SKILL-CONSUMPTION.md)。
 
 `--query` 搜索目录元数据；`--text-query` 搜索已校验条款中的精确文本，返回匹配行和来源身份，不进行语义推断。`--document-id`、`--clause-id`、`--domain` 可按需组合过滤。`total` 是全部命中数，`results` 是当前页；需要后续结果时，用相同条件和发行副本，将 `--offset` 增加本页实际条数，直到取全。结果为零或出现身份校验错误时，不补造条款；重新选择检索条件或恢复正确发行包。
 

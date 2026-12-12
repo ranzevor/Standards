@@ -41,6 +41,8 @@ def fixture_source(version="0.1.0"):
         previous = current['previous_version']
     elif version == '0.1.0':
         previous = None
+    elif version == '0.3.0':
+        previous = '0.2.3'
     elif version.startswith('0.1.') and int(version.rsplit('.', 1)[1]) > 0:
         previous = '0.1.' + str(int(version.rsplit('.', 1)[1]) - 1)
     else:
@@ -66,6 +68,8 @@ def fixture_source(version="0.1.0"):
             'fields':{},'acceptance_fields':[],'kind':'labelled-clause',
             'check_scope':'identity-and-structure'})
     source['registry/requirements.json']=canonical(clauses)
+    if tuple(map(int, version.split('.'))) >= (0, 3, 0):
+        add_dependencies(source, [(1, 2)])
     for name in ('LICENSE','LICENSE-NOTICE.md','NOTICE.md','LICENSES/Apache-2.0.txt',
                  'LICENSES/CC-BY-4.0.txt','tools/verify_release_bundle.py',
                  'tools/skill_lookup.py','skills/ranzevor-standards/SKILL.md.in'):
@@ -75,6 +79,29 @@ def fixture_source(version="0.1.0"):
     template=re.sub(r'^  version: "[^"]+"$', '  version: "'+version+'"',template,flags=re.M)
     source['skills/ranzevor-standards/SKILL.md.in']=template.encode('utf-8')
     return source
+
+
+def add_dependencies(source, pairs):
+    """Populate both registries from synthetic one-based document numbers."""
+    documents = json.loads(source['registry/standards.json'])
+    edges, declarations = [], []
+    for start, end in pairs:
+        consumer, provider = documents[start - 1], documents[end - 1]
+        declaration = {'document_id': consumer['id'], 'clause_id': f'ARC-{start:03d}',
+                       'condition': f'使用接口 {start}-{end} 时', 'interface': f'接口 {start}-{end}'}
+        declarations.append(declaration)
+        edges.append({
+            'from_document': consumer['id'], 'from_clause': declaration['clause_id'],
+            'from_sha256': consumer['sha256'], 'from_path': consumer['path'],
+            'to_document': provider['id'], 'to_clause': f'ARC-{end:03d}',
+            'to_sha256': provider['sha256'], 'to_path': provider['path'],
+            'to_version': provider['version'], 'to_anchor': f'arc-{end:03d}-条款',
+            'family': 'example', 'semantic_basis': '合成接口', 'state': 'adopted-technical-reference',
+            'interface': declaration['interface'], 'condition': declaration['condition'],
+            'verification_owner': '使用方与提供方', 'required': True,
+        })
+    source['registry/technical-dependencies.json'] = canonical(edges)
+    source['registry/interface-requirements.json'] = canonical(declarations)
 
 def bundle_parts(source,kind='source'):
     summary=verify_normative(source)
