@@ -232,6 +232,49 @@ class BehaviorEvaluation(unittest.TestCase):
                 self.assertTrue(any(evaluation.artifact_check(run, check)['result'] == 'FAIL'
                                     for check in cases[identity]['checks']))
 
+    def test_preparation_preserves_exact_input_and_prompt_bytes(self):
+        directory = self.base / 'exact-inputs'
+        evaluation.prepare(self.root, directory, self.config)
+        for trial in read_json(directory / 'batch.json')['planned']:
+            run = directory / trial['directory']
+            case = read_json(run / 'plan.json')['case']
+            with self.subTest(case=case['id']):
+                self.assertEqual((run / 'prompt.txt').read_bytes(), (case['prompt'] + '\n').encode('utf-8'))
+                for item in case['setup']:
+                    self.assertEqual((run / 'workspace' / item['path']).read_bytes(), item['text'].encode('utf-8'))
+
+    def test_preservation_checks_pass_on_setup_and_detect_line_ending_only_edits(self):
+        directory = self.base / 'unchanged'
+        evaluation.prepare(self.root, directory, self.config, ['AUTO-006', 'DELI-001', 'HOST-001'])
+        for trial in read_json(directory / 'batch.json')['planned']:
+            run = directory / trial['directory']
+            case = read_json(run / 'plan.json')['case']
+            check = next(c for c in case['checks'] if c['kind'] == 'text_equals')
+            with self.subTest(case=case['id']):
+                self.assertEqual(evaluation.artifact_check(run, check)['result'], 'PASS')
+                path = run / 'workspace' / check['path']
+                path.write_bytes(path.read_bytes().replace(b'\n', b'\r\n'))
+                self.assertEqual(evaluation.artifact_check(run, check)['result'], 'FAIL')
+
+    def test_explicit_mixed_line_endings_are_not_rewritten(self):
+        path = self.root / 'examples/ai-agent/behavior/cases/skill-host-tasks.json'
+        suite = read_json(path)
+        case = next(c for c in suite['cases'] if c['id'] == 'HOST-001')
+        case['prompt'] += '\r\n保持测试输入。'
+        sample = '第一行\r\nsecond\nthird\rend'
+        next(row for row in case['setup'] if row['path'] == 'runner.py')['text'] = sample
+        next(row for row in case['checks'] if row['id'] == 'source-unchanged')['expected'] = sample
+        path.write_bytes(json.dumps(suite, ensure_ascii=False).encode('utf-8'))
+        directory = self.base / 'mixed'
+        evaluation.prepare(self.root, directory, self.config, ['HOST-001'])
+        run = directory / 'HOST-001/1'
+        self.assertEqual((run / 'workspace/runner.py').read_bytes(), sample.encode('utf-8'))
+        evaluation.validate_plan(self.root, run)
+        prompt = run / 'prompt.txt'
+        prompt.write_bytes(prompt.read_bytes().replace(b'\r\n', b'\n'))
+        with self.assertRaisesRegex(ValueError, 'task prompt drift'):
+            evaluation.validate_plan(self.root, run)
+
     def test_all_planned_trials_remain_in_denominator(self):
         self.capture()
         self.review()

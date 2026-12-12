@@ -130,7 +130,8 @@ def prepare(root, out, config, selected=None, repetitions=1):
             for item in case['setup']:
                 target = path_inside(workspace, item['path'])
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(item['text'], encoding='utf-8')
+                # text_equals compares exact content. Keep the case's line endings on every OS.
+                target.write_bytes(item['text'].encode('utf-8'))
             plan = {
                 'schema': 'standards-behavior-plan/1', 'case_id': case['id'], 'trial': trial,
                 'case': case, 'case_sha256': value_digest(case),
@@ -141,7 +142,7 @@ def prepare(root, out, config, selected=None, repetitions=1):
                 'identity_assurance': 'operator-declared; provenance requires independent review',
                 'maximum_evidence_file_bytes': MAX_FILE_BYTES}
             write_json(run / 'plan.json', plan)
-            (run / 'prompt.txt').write_text(case['prompt'] + '\n', encoding='utf-8')
+            (run / 'prompt.txt').write_bytes((case['prompt'] + '\n').encode('utf-8'))
             planned.append({'case_id': case['id'], 'trial': trial, 'directory': relative,
                             'plan_sha256': digest((run / 'plan.json').read_bytes())})
     batch = {'schema': 'standards-behavior-batch/1', 'source_release': source_version,
@@ -169,7 +170,8 @@ def validate_plan(root, run):
     require(plan['normative_bindings'] == bind_normative_references(root, suites), 'normative binding drift')
     require(plan['grader_identity'] == grader_identity(root), 'grader changed; use original source version')
     require(plan['source_release'] == read_json(root / 'project.json')['version'], 'source release drift')
-    require((run / 'prompt.txt').read_text(encoding='utf-8') == plan['case']['prompt'] + '\n', 'task prompt drift')
+    require((run / 'prompt.txt').read_bytes() == (plan['case']['prompt'] + '\n').encode('utf-8'),
+            'task prompt drift')
     return plan
 
 
