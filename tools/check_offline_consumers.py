@@ -38,6 +38,34 @@ def require(condition, message):
         raise ConsumerCheckError(message)
 
 
+def check_project_commands(command, label, root, cwd):
+    """Exercise the public project checks against the examples in this package."""
+    records = command(label + '-adoption', root / 'checks/project_adoption.py', [], cwd)
+    expected = {'synthetic-' + name for name in (
+        'ai-tool', 'commerce-ledger', 'edge-command', 'native-host', 'offline-cli', 'web-service-data')}
+    require(isinstance(records, list) and len(records) == len(expected)
+            and all(isinstance(row, dict) and isinstance(row.get('record'), str)
+                    and type(row.get('selected_requirements')) is int and row['selected_requirements'] > 0
+                    and row.get('result') == 'record-consistency-only'
+                    and row.get('authority_established') is False for row in records)
+            and {row.get('record') for row in records} == expected,
+            label + ' adoption results do not match the six synthetic examples')
+
+    result = command(label + '-governance', root / 'checks/project_governance.py',
+                     ['--project', str(root / 'examples/project-governance/project-record.json')], cwd)
+    domain = result.get('domain') if isinstance(result, dict) else None
+    project = result.get('project') if isinstance(result, dict) else None
+    require(isinstance(domain, dict) and domain.get('mapping_consistency') == 'pass'
+            and domain.get('documents') == 20 and domain.get('clause_units_bound') == 135,
+            label + ' governance mapping is incomplete')
+    require(isinstance(project, dict) and project.get('record_consistency') == 'pass'
+            and project.get('check_aggregate') == 'not-run'
+            and project.get('actual_project_implementation_acceptance') == 'not-run'
+            and project.get('authority_authenticated') is False
+            and project.get('independent_review_authenticated') is False,
+            label + ' governance example has an inconsistent decision or result')
+
+
 def run(source_archive, skill_archive, evidence_dir):
     source_archive = Path(source_archive).resolve()
     skill_archive = Path(skill_archive).resolve()
@@ -142,6 +170,8 @@ def run(source_archive, skill_archive, evidence_dir):
                 ('source-index', 'checks/generate_index.py')):
             command(ident, source / relative, ['--check'], foreign_cwd)
         command('source-contracts', source / 'checks/validate_all.py', [], foreign_cwd)
+        check_project_commands(command, 'source', source, foreign_cwd)
+        check_project_commands(command, 'skill', skill / 'references', foreign_cwd)
 
         documents = json.loads((source / 'registry/standards.json').read_bytes())
         clauses = json.loads((source / 'registry/requirements.json').read_bytes())

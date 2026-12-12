@@ -14,7 +14,7 @@ ROOT=Path(__file__).resolve().parents[1]
 
 
 def symbols(path):
-    tree=ast.parse(path.read_text())
+    tree=ast.parse(path.read_text(encoding='utf-8'))
     names=set()
     for node in tree.body:
         if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef)):names.add(node.name)
@@ -24,8 +24,10 @@ def symbols(path):
     return names
 
 
-def validate_domain(root=ROOT):
-    root=Path(root).resolve();entries=validate_entries(root)
+def validate_domain(root=ROOT, *, entries=None):
+    root=Path(root).resolve()
+    if entries is None:
+        entries=validate_entries(root)
     selected={e['id']:e for e in entries if e['domain']=='project-governance'}
     value=read_json(root/'registry/project-governance-domain.json')
     schema_check(value,read_json(root/'registry/schemas/project-governance-domain.schema.json'))
@@ -37,14 +39,16 @@ def validate_domain(root=ROOT):
     ids=value['document_ids'];require(type(ids)is list and len(ids)==len(set(ids))and set(ids)==set(selected),'governance directory omitted/duplicated document')
     actual={}
     for e in selected.values():
-        for c in extract_document(e,safe_path(root,e['path']).read_text())['clauses']:
+        for c in extract_document(e,safe_path(root,e['path']).read_text(encoding='utf-8'))['clauses']:
             key=(e['id'],c['clause_id']);require(key not in actual,'duplicate governance clause');actual[key]=c
     rows=value['requirements'];require(type(rows)is list,'governance requirement matrix array')
     seen=set();families=set();cache={}
     for row in rows:
         require(type(row)is dict and set(row)=={'document_id','clause_id','document_sha256','section_sha256','checks','manual_criteria','template','example','technical_sources'},'governance requirement binding fields')
         key=(row['document_id'],row['clause_id']);require(key in actual and key not in seen,'unknown/duplicate governance requirement');seen.add(key)
-        clause=actual[key];require(row['document_sha256']==clause['document_sha256']and row['section_sha256']==clause['section_sha256'],'governance exact requirement drift')
+        clause=actual[key]
+        for field in ('document_sha256','section_sha256'):
+            require(row[field]==clause[field], 'governance exact requirement drift', '::'.join(key), field)
         require(type(row['manual_criteria'])is list and row['manual_criteria']and all(substantive(x)for x in row['manual_criteria']),'explicit governance manual criteria required')
         require(type(row['checks'])is list and row['checks'],'actual check mapping required')
         for check in row['checks']:

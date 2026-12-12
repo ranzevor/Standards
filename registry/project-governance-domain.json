@@ -848,7 +848,7 @@
       "manual_criteria": [
         "有意义封面替代文字准确，实际320 CSS px阅读不靠尺寸字段推定"
       ],
-      "section_sha256": "de85d182cd5ec5a9d6d5a20aa8c3d68858090ef744346a6fc5df28092e278884",
+      "section_sha256": "6bd9d4c12440cfe5ce1083993a95e2ffb9ecf5503e77274811e11a13e9d611cc",
       "technical_sources": [
         {
           "basis": "具体失败机制、合法边界和规范责任接口",
@@ -892,7 +892,7 @@
       "manual_criteria": [
         "徽章指标/成熟度/版本对象与链接和更新来源一致"
       ],
-      "section_sha256": "57b3acc728c556626db19d8ae28891847c88475ebc9e0495aecfb4f0fb8025e5",
+      "section_sha256": "0e1f4cd5ca7419917fe64fc66d20487c625335fa39c0371f99f97825421528a5",
       "technical_sources": [
         {
           "basis": "具体失败机制、合法边界和规范责任接口",
@@ -1042,7 +1042,7 @@
       "manual_criteria": [
         "内容/链接/视觉按影响实际复核，未运行布局不变成通过"
       ],
-      "section_sha256": "537d519e40335d89f05e6b939a3521c02188b77e09ad671700cb447ad3a615b4",
+      "section_sha256": "4e5d4f5c5e5e9bb8e0bb766801709f3e5964df171a8cfad239b607c1036afdbe",
       "technical_sources": [
         {
           "basis": "具体失败机制、合法边界和规范责任接口",

@@ -1,5 +1,6 @@
 import copy
 import importlib.util
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -9,11 +10,34 @@ from tests.platform_support import make_symlink
 ROOT=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('project_adoption',ROOT/'checks/project_adoption.py');model=importlib.util.module_from_spec(spec);spec.loader.exec_module(model)
 H='a'*64
-CAT=[{'id':'a','version':'0.1','sha256':H,'path':'standards/a--v0.1.md'},{'id':'b','version':'0.1','sha256':'b'*64,'path':'standards/b--v0.1.md'}]
+CAT=[{'id':'a','version':'0.1.0','sha256':H,'path':'standards/a--v0.1.0.md'},{'id':'b','version':'0.1.0','sha256':'b'*64,'path':'standards/b--v0.1.0.md'}]
 CLAUSES=[{'document_id':'a','clause_id':'M01'},{'document_id':'b','clause_id':'M01'}]
 def fixture():
  return {'schema_version':'1.0','id':'Synthetic','example_only':True,'operation_authorized':False,'project':{'id':'SyntheticOffline','kind':'synthetic'},'decision':{'status':'not-decided','actor':None,'authority_reference':None,'at':None},'standards':[dict(CAT[0],selection='technical-reference')],'requirements':[{'document_id':'a','clause_id':'M01','applicability':'applicable','reason':'local file conversion exists','checks':[{'id':'check-1','evidence_level':'isolated-implementation','command':'python synthetic_converter.py valid.json','expected':'exit 0 and exact normalized output','actual':None,'status':'not-run','evidence':[]}]}],'dependencies':[],'implementation':{'status':'not-run','identity':'synthetic-design-only','environment':'not-selected','scope':'selective interface example, not complete project conformance'}}
 class ProjectAdoption(unittest.TestCase):
+ def test_documented_adoption_command_checks_all_six_examples(self):
+  proc=subprocess.run([sys.executable,'-X','utf8','-B','checks/project_adoption.py'],
+                      cwd=ROOT,capture_output=True,encoding='utf-8',timeout=60)
+  self.assertEqual(proc.returncode,0,proc.stderr)
+  rows=json.loads(proc.stdout)
+  self.assertCountEqual([row['record'] for row in rows],
+                        ['synthetic-'+name for name in ('ai-tool','commerce-ledger','edge-command',
+                                                        'native-host','offline-cli','web-service-data')])
+  for row in rows:
+   self.assertEqual(row['result'],'record-consistency-only')
+   self.assertIs(row['authority_established'],False)
+   self.assertGreater(row['selected_requirements'],0)
+
+ def test_document_version_uses_the_registered_format(self):
+  from checks.finite_schema import schema_check
+  from checks.validation_common import ValidationError, read_json
+  schema=read_json(ROOT/'registry/schemas/project-adoption.schema.json')
+  version=schema['properties']['standards']['items']['properties']['version']
+  for value in ('0.1.0','0.1.1','0.1.10'):
+   with self.subTest(value=value):schema_check(value,version)
+  for value in ('0.1','0.1.00','0.2.2','v0.1.0'):
+   with self.subTest(value=value),self.assertRaises(ValidationError):schema_check(value,version)
+
  def valid(self,x):return model.validate_record(x,CAT,CLAUSES)
  def reject(self,x):
   with self.assertRaises(ValueError):self.valid(x)
@@ -25,7 +49,7 @@ class ProjectAdoption(unittest.TestCase):
  def test_undetermined_is_not_runtime_pass(self):
   x=fixture();x['requirements'][0]['applicability']='undetermined';x['implementation']['status']='pass';self.reject(x)
  def test_hash_version_path_drift(self):
-  for field,value in [('sha256','c'*64),('version','0.2'),('path','../escape.md')]:
+  for field,value in [('sha256','c'*64),('version','0.1.1'),('path','../escape.md')]:
    x=fixture();x['standards'][0][field]=value;self.reject(x)
  def test_duplicate_documents_and_clauses(self):
   for field in ['standards','requirements']:

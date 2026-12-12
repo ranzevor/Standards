@@ -41,6 +41,11 @@ class PublishedCorpusTests(unittest.TestCase):
         self.assertEqual(result['result'],'pass')
         self.assertEqual(result['documents'],162)
         self.assertEqual(result['clauses']['labelled_clauses'],3473)
+        self.assertEqual(len(result['adoption_examples']), 6)
+        self.assertTrue(all(row['result'] == 'record-consistency-only'
+                            for row in result['adoption_examples']))
+        self.assertEqual(result['governance_domain']['mapping_consistency'], 'pass')
+        self.assertEqual(result['governance_domain']['clause_units_bound'], 135)
 
     def test_baseline_clause_identity(self):
         temp,root,doc,rows=self.make_fixture()
