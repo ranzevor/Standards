@@ -1,8 +1,10 @@
 """Look up adopted Standards documents and exact clause spans offline."""
 from __future__ import annotations
 import argparse
+from collections import defaultdict
 import json
 from pathlib import Path
+import re
 import sys
 
 if __name__ == '__main__':
@@ -10,11 +12,11 @@ if __name__ == '__main__':
 
 HERE=Path(__file__).resolve().parent
 if (HERE/'verify_bundle.py').is_file():
-    from verify_bundle import (checked_path,parse_json,validate_registry_bytes,
+    from verify_bundle import (checked_path,parse_json,read_dependencies,validate_registry_bytes,
                            validate_project_release,validate_clause_registry,_decode_physical_line)
 else:
     sys.path.insert(0,str(HERE.parent))
-    from tools.verify_release_bundle import (checked_path,parse_json,validate_registry_bytes,
+    from tools.verify_release_bundle import (checked_path,parse_json,read_dependencies,validate_registry_bytes,
                                          validate_project_release,validate_clause_registry,_decode_physical_line)
 ROOT=HERE.parent/'references' if (HERE.parent/'references').is_dir() else HERE.parent
 
@@ -56,15 +58,182 @@ def _matched_excerpt(text: str, start: int, end: int, limit: int = 240) -> str:
     right = left + width
     return ('…' if left else '') + text[left:right] + ('…' if right < len(text) else '')
 
-def find(root: Path,query=None,document_id=None,clause_id=None,domain=None,limit=20,text_query=None,*,offset=0,text_all=None):
+
+# The alternatives are vocabulary, never a mapping from tasks to obligations.
+_ALTERNATIVES = (
+    ('pr', 'pull request', '合并请求', '变更提案'),
+    ('merge', '合并'), ('review', '审查', '评审'), ('release', '发行', '发布'),
+    ('release readiness', '发行准备', '发布准备', '准备门禁', '正式发行', '正式发布'),
+    ('ci', '持续集成', '质量门禁'), ('rollback', '回滚', '回退'),
+    ('backup', '备份'), ('restore', '恢复'), ('database', '数据库'),
+    ('test', '测试'), ('deploy', '部署'), ('dependency', '依赖'),
+)
+_ALIASES = {word: group for group in _ALTERNATIVES for word in group}
+_TASK_TOKEN = re.compile(r'(?:pull request|release readiness)(?![a-z0-9_])|[a-z0-9]+(?:[-_][a-z0-9]+)*|§\d+|[\u3400-\u9fff]+')
+_FILLER = re.compile(r'这个|是否|能否|可以|判断|需要|如何|哪些|进行|以及|怎么|对于|我们|的|与|和')
+_KEYWORDS = re.compile('(' + '|'.join(sorted(
+    [word for word in _ALIASES if not word.isascii()] + ['检查', '条件', '处理', '完整性'],
+    key=len, reverse=True)) + ')')
+_GENERAL = {'检查', '条件', '处理', '正式'}
+
+
+def _task_terms(task):
+    """Keep known phrases together and use adjacent words for unsegmented Chinese."""
+    if any(c in task for c in '\0\r\n'):
+        raise LookupInputError('task must be a single line')
+    terms = {}
+    for token in _TASK_TOKEN.findall(_FILLER.sub(' ', task.casefold())):
+        if token in ('the', 'a', 'an', 'and', 'or', 'to', 'for', 'is', 'can', 'this'):
+            continue
+        chinese = '\u3400' <= token[0] <= '\u9fff'
+        parts = []
+        for part in _KEYWORDS.split(token) if chinese else [token]:
+            if chinese and len(part) < 2:
+                continue
+            parts.append(part)
+            if part in _ALIASES:
+                # A compound can also carry an independent concept, e.g. 发行 in 发行准备.
+                parts.extend(word for word in _ALIASES if word != part and word in part)
+            elif chinese and len(part) >= 4 and part not in _ALIASES:
+                parts.extend(part[i:i+2] for i in range(0, len(part)-1, 2))
+        for term in parts:
+            group = _ALIASES.get(term, (term,))
+            if group in terms:
+                continue
+            patterns = []
+            for word in group:
+                literal = re.escape(word)
+                if word.isascii():
+                    literal = r'(?<![a-z0-9_])' + literal + r'(?![a-z0-9_])'
+                patterns.append(literal)
+            terms[group] = (term, re.compile('|'.join(patterns), re.I))
+    if not terms:
+        raise LookupInputError('task needs a searchable word or at least two Chinese characters')
+    specific = [item for item in terms.values() if item[0] not in _GENERAL]
+    return specific or list(terms.values())
+
+
+def _rank_clause(row, doc, lines, terms):
+    """Prefer heading and multi-term matches, preserving exact source coordinates."""
+    start = row['normative_start_line']
+    body = [_decode_physical_line(line) for line in lines[start-1:row['normative_end_line']]]
+    matches = []
+    score = 0
+    for term, pattern in terms:
+        hit = None
+        count = 0
+        for number, text in enumerate(body, start):
+            match = pattern.search(text)
+            if match is None:
+                continue
+            count += 1
+            heading = number in (start, row['line'])
+            if hit is None or heading:
+                hit = (heading, number, match)
+        if hit is None:
+            continue
+        heading, number, match = hit
+        weight = 2 + min(count, 3) + 9 * heading + 4 * bool(pattern.search(doc['title']))
+        score += weight
+        matches.append((weight, number, match, term))
+    if not matches:
+        return None
+    matches.sort(key=lambda item: -item[0])
+    _, number, best, _ = matches[0]
+    return {'score': score, 'matched_line': number,
+            'matched_excerpt': _matched_excerpt(best.string, *best.span()),
+            'task_matches': [{'term': term, 'matched_text': match.group(), 'matched_line': number}
+                             for _, number, match, term in matches]}
+
+
+def _clause_result(doc, row):
+    return {**doc, **{key: row[key] for key in (
+        'clause_id', 'line', 'end_line', 'section_sha256',
+        'normative_start_line', 'normative_end_line', 'normative_sha256')}}
+
+
+def _qualified_result(doc, row, lines):
+    result = {**_clause_result(doc, row), 'id': row['id'], 'clause_title': row['title']}
+    if row['normative_start_line'] < row['line']:
+        result['section_heading'] = _decode_physical_line(lines[row['normative_start_line'] - 1])
+    return result
+
+
+def _depth(value):
+    if value is None:
+        return 1
+    if value == 'all':
+        return None
+    if type(value) is str and value.isascii() and value.isdecimal():
+        try:
+            value = int(value)
+        except ValueError as error:
+            raise LookupInputError('depth is too large for integer conversion') from error
+    if type(value) is not int or value < 1:
+        raise LookupInputError('depth must be a positive integer or all')
+    return value
+
+
+def _dependency_results(origin, reverse, depth, edges, clauses, documents, lines_for):
+    """Expand each clause once, keeping every registered edge in its original direction."""
+    index = {row['id']: row for row in clauses}
+    if origin in documents:
+        frontier = {row['id'] for row in clauses if row['document_id'] == origin}
+    elif origin in index:
+        frontier = {origin}
+    else:
+        raise LookupInputError('expected a registered document ID or DOCUMENT::CLAUSE: ' + origin)
+
+    def endpoint(ident):
+        row = index[ident]
+        return _qualified_result(documents[row['document_id']], row, lines_for(row['path']))
+
+    adjacent = defaultdict(list)
+    for order, edge in enumerate(edges):
+        source = edge['from_document'] + '::' + edge['from_clause']
+        target = edge['to_document'] + '::' + edge['to_clause']
+        adjacent[target if reverse else source].append((order, source, target, edge))
+
+    visited = set(frontier)
+    distance = 0
+    while frontier and (depth is None or distance < depth):
+        distance += 1
+        layer = sorted(item for ident in frontier for item in adjacent.get(ident, ()))
+        frontier = set()
+        for _, source, target, edge in layer:
+            yield {'depth': distance, 'from': endpoint(source), 'to': endpoint(target),
+                   **{key: edge[key] for key in ('interface', 'condition', 'required',
+                                                'verification_owner', 'state', 'family',
+                                                'to_anchor', 'semantic_basis')}}
+            other = source if reverse else target
+            if other not in visited:
+                visited.add(other)
+                frontier.add(other)
+
+
+def find(root: Path,query=None,document_id=None,clause_id=None,domain=None,limit=20,text_query=None,*,
+         offset=0,text_all=None,task=None,scope=None,dependencies=None,dependents=None,depth=None):
     root=Path(root)
     if root.is_symlink() or not root.is_dir():raise LookupRootError('lookup root is not a plain directory')
     root=root.resolve()
     if type(limit) is not int or not 1<=limit<=100:raise LookupInputError('limit must be 1..100')
     if type(offset) is not int or offset<0:raise LookupInputError('offset must be a nonnegative integer')
-    for label,value in (('query',query),('document-id',document_id),('clause-id',clause_id),('domain',domain)):
+    for label,value in (('query',query),('document-id',document_id),('clause-id',clause_id),('domain',domain),
+                        ('dependencies',dependencies),('dependents',dependents),('task',task)):
         if value is not None and (type(value) is not str or not value.strip() or len(value)>256):
             raise LookupInputError(label+' must be 1..256 nonblank characters')
+    graph = dependencies is not None or dependents is not None
+    if graph:
+        filters = (query, document_id, clause_id, domain, text_query, task, scope)
+        if (dependencies and dependents) or any(f is not None for f in filters) or text_all:
+            raise LookupInputError('use one dependency direction without other search filters')
+        depth = _depth(depth)
+    elif depth is not None:
+        raise LookupInputError('depth requires dependencies or dependents')
+    if scope is not None and (not task or type(scope) not in (list, tuple) or not scope
+                              or any(type(v) is not str or not v.strip() or len(v)>256 for v in scope)):
+        raise LookupInputError('scope needs a task and a list of document or DOCUMENT::CLAUSE IDs')
+    task_terms = _task_terms(task) if task else None
     def read(path):
         parts=checked_path(path).parts
         target=root
@@ -77,6 +246,10 @@ def find(root: Path,query=None,document_id=None,clause_id=None,domain=None,limit
     docs=parse_json(read('registry/standards.json'))
     cache={}
     document_lines={}
+    def lines_for(path):
+        if path not in document_lines:
+            document_lines[path] = cache[path].splitlines(keepends=True)
+        return document_lines[path]
     def normative(path):
         cache[path]=read(path)
         return cache[path]
@@ -109,25 +282,42 @@ def find(root: Path,query=None,document_id=None,clause_id=None,domain=None,limit
                          'title':doc['title'],'version':doc['version'],
                          'status':doc['status'],'path':prefix+doc['path'],
                          'sha256':doc['sha256'],'domain':doc['domain']})
-    if clause_id or text_needles:
+    if clause_id or text_needles or graph or task:
         clauses=parse_json(read('registry/requirements.json'))
         selected={doc['document_id']:doc for doc in matching}
+        allowed = set(scope or ())
+        if allowed:
+            scoped_docs = {ident.split('::', 1)[0] for ident in allowed}
+            if not scoped_docs <= {doc['id'] for doc in docs}:
+                raise LookupInputError('unknown document ID in scope')
+            selected = {key: doc for key, doc in selected.items() if key in scoped_docs}
         # Check every indexed clause for the selected documents before filtering.
         validate_clause_registry(clauses,docs,lambda path:cache[path],set(selected))
+        if allowed and not allowed <= ({doc['id'] for doc in docs} | {row['id'] for row in clauses}):
+            raise LookupInputError('unknown exact clause ID in scope')
+        if graph:
+            edges = read_dependencies(read, docs, clauses)
+            rows = list(_dependency_results(dependencies or dependents, dependents is not None,
+                                            depth, edges, clauses, selected, lines_for))
+            return {'version': release_version, 'total': len(rows), 'results': rows[offset:offset+limit]}
         results=[]
         for row in clauses:
             if clause_id and row['clause_id'].casefold()!=clause_id.casefold():continue
             doc=selected.get(row['document_id'])
             if doc is None:continue
-            path=row['path']
-            if path not in document_lines:
-                document_lines[path]=cache[path].splitlines(keepends=True)
-            lines=document_lines[path]
-            start,end=row['line'],row['end_line']
+            if allowed and row['id'] not in allowed and row['document_id'] not in allowed:continue
+            lines=lines_for(row['path'])
             normative_start,normative_end=row['normative_start_line'],row['normative_end_line']
-            result={**doc,'clause_id':row['clause_id'],'line':start,'end_line':end,
-                    'section_sha256':row['section_sha256'],'normative_start_line':normative_start,
-                    'normative_end_line':normative_end,'normative_sha256':row['normative_sha256']}
+            if task:
+                ranked = _rank_clause(row, doc, lines, task_terms)
+                if not ranked:continue
+                result = {**_qualified_result(doc, row, lines), **ranked}
+                conditions = {key: value for key, value in row['fields'].items()
+                              if key.startswith(('适用', '主体与前提', '输入与前置'))}
+                if conditions:
+                    result['preconditions'] = conditions
+            else:
+                result=_clause_result(doc, row)
             if text_needles:
                 term_matches=[]
                 for term,text_needle in text_needles:
@@ -147,6 +337,8 @@ def find(root: Path,query=None,document_id=None,clause_id=None,domain=None,limit
                 result['matched_excerpt']=term_matches[0]['matched_excerpt']
                 if len(term_matches)>1:result['term_matches']=term_matches
             results.append(result)
+        if task:
+            results.sort(key=lambda result: -result['score'])
         matching=results
     return {'version':release_version,'total':len(matching),'results':matching[offset:offset+limit]}
 
@@ -175,8 +367,13 @@ def main(argv=None):
     parser.add_argument('--query',help='Case-insensitive document metadata search (ID, title, path, domain)');parser.add_argument('--document-id',help='Exact registered document ID')
     parser.add_argument('--clause-id',help='Exact clause ID within selected documents; zero matches do not prove inapplicability');parser.add_argument('--domain')
     parser.add_argument('--text-query',action='append',help='Literal text in a verified clause; repeat for AND matching inside one clause (up to 8)')
+    parser.add_argument('--task',help='Rank verified clause candidates by task terms and aliases')
+    parser.add_argument('--scope',metavar='ID',action='append',help='Limit task candidates to DOCUMENT or DOCUMENT::CLAUSE (repeatable)')
+    parser.add_argument('--dependencies',metavar='ID',help='Interfaces required by DOCUMENT or DOCUMENT::CLAUSE')
+    parser.add_argument('--dependents',metavar='ID',help='Consumers of DOCUMENT or DOCUMENT::CLAUSE')
+    parser.add_argument('--depth',help='Dependency hops (default 1), or all for the reachable graph')
     parser.add_argument('--limit',type=int,default=20)
-    parser.add_argument('--offset',type=int,default=0,help='Skip this many filtered results; retain registry order')
+    parser.add_argument('--offset',type=int,default=0,help='Skip this many filtered results')
     parser.add_argument('--error-json',action='store_true',help='Write categorized runtime lookup failures as JSON to stderr')
     args=parser.parse_args(argv)
     try:
@@ -188,7 +385,9 @@ def main(argv=None):
             raise LookupInputError('offset must be a nonnegative integer')
         terms=args.text_query or []
         result=find(args.root,args.query,args.document_id,args.clause_id,args.domain,args.limit,
-                    terms[0] if terms else None,offset=args.offset,text_all=terms[1:])
+                    terms[0] if terms else None,offset=args.offset,text_all=terms[1:],
+                    task=args.task,scope=args.scope,dependencies=args.dependencies,
+                    dependents=args.dependents,depth=args.depth)
     except (ValueError,OSError,KeyError,TypeError) as exc:
         if args.error_json:
             print(json.dumps(error_detail(exc),ensure_ascii=False),file=sys.stderr)
