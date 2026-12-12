@@ -2,6 +2,7 @@
 import sys
 if sys.flags.optimize:
     raise RuntimeError('Validation requires assertions enabled; do not use -O or -OO')
+from functools import cache
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import urllib.parse,re
@@ -86,6 +87,8 @@ def validate_adoption(example,entries,clauses):
 
 def validate_links(root):
     root=Path(root).resolve();count=0;anchor_count=0;literal_count=0
+    # Read each target again, but parse identical contents only once per validation.
+    anchors_for_text=cache(anchors)
     for path in sorted(root.rglob('*.md')):
         if any(x in path.parts for x in ('__pycache__','.git','fixtures')):continue
         safe_path(root,path.relative_to(root).as_posix())
@@ -99,7 +102,7 @@ def validate_links(root):
             target=resolve_local_reference(root,path,raw,reference_kind=ref['kind'])
             if target.is_dir():safe_path(root,(target/'README.md').relative_to(root).as_posix())
             if url.fragment:
-                require(target.is_file() and urllib.parse.unquote(url.fragment) in anchors(read_text_exact(target)),'missing local anchor',str(path.relative_to(root)),ref['url']);anchor_count+=1
+                require(target.is_file() and urllib.parse.unquote(url.fragment) in anchors_for_text(read_text_exact(target)),'missing local anchor',str(path.relative_to(root)),ref['url']);anchor_count+=1
             count+=1;literal_count+=ref['kind']=='literal-path'
     return {'local_links_checked':count,'anchors_checked':anchor_count,'literal_paths_checked':literal_count}
 

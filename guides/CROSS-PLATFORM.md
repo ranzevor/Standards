@@ -73,6 +73,10 @@ Windows 作业使用 `python -m unittest discover -s tests -v` 运行完整测�
 治理记录、Git 状态转换和本地钩子。Linux 的完整回归在质量工作流的 `contracts` 作业中
 执行，平台作业另跑跨平台消费用例。各平台按实际环境列出跳过项。
 
+日历示例使用 Python [zoneinfo](https://docs.python.org/3.12/library/zoneinfo.html) 和 IANA 时区数据。
+Windows 作业将固定摘要的 [tzdata 2025.2](https://pypi.org/project/tzdata/2025.2/) 解包到运行器临时目录，
+只为回归进程设置 `PYTHONTZPATH`。Source 和 Agent Skill 的离线命令沿用原有环境。
+
 Windows 原生执行公开 PowerShell 示例的成功、下载失败、摘要错误、解压失败、校验失败和查询失败场景，同时检查原工作目录与错误偏好恢复。网络传输使用合成下载输入；实际 PowerShell、ZIP 解压和 Python 退出码均由原生命令处理。
 
 仓库质量与发行工作流使用 GitHub 托管的 Ubuntu Runner。此平台工作流使用

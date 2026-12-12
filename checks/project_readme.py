@@ -189,7 +189,7 @@ def resolve_target(root, source, url):
     raw = urllib.parse.unquote(value.path)
     require('\\' not in raw and '\x00' not in raw, 'invalid local path', url)
     target = safe_path(root, raw or Path(source).name, base=Path(source).parent, allow_parent=True, kind='any')
-    if target.is_dir(): target = safe_path(root, (target/'README.md').relative_to(root).as_posix())
+    if target.is_dir(): target = safe_path(root, 'README.md', base=target)
     if value.fragment:
         require(target.suffix == '.md', 'fragment target must be Markdown', url)
         require(urllib.parse.unquote(value.fragment) in anchors(target.read_text(encoding='utf-8')),

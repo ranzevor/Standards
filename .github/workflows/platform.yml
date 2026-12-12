@@ -63,9 +63,25 @@ jobs:
           python-version: '3.12'
       - name: Verify portable source contracts and regression cases
         run: |
-          import os, pathlib, subprocess, sys
+          import os, pathlib, subprocess, sys, tempfile
           evidence = pathlib.Path(os.environ['RUNNER_TEMP']) / 'standards-platform' / 'checks'
           evidence.mkdir(parents=True)
+          def run_check(name, args, out, err):
+              command = [sys.executable, '-X', 'utf8', '-B', *args]
+              if name != 'regressions' or sys.platform != 'win32':
+                  return subprocess.run(command, stdout=out, stderr=err)
+              # Supply IANA data just to the Windows calendar fixtures.
+              wheel = ('https://files.pythonhosted.org/packages/5c/23/c7abc0ca0a1526a0774eca151daeb8de62ec457e77262b66b359c3c7679e/'
+                       'tzdata-2025.2-py2.py3-none-any.whl'
+                       '#sha256=1a403fada01ff9221ca8044d701868fa132215d84beb92242d9acd2147f667a8')
+              with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP']) as deps:
+                  subprocess.run([sys.executable, '-m', 'pip', '--disable-pip-version-check',
+                                  'install', '--no-index', '--no-deps', '--no-compile',
+                                  '--no-cache-dir', '--target', deps, wheel], check=True)
+                  zones = pathlib.Path(deps) / 'tzdata' / 'zoneinfo'
+                  return subprocess.run(command, stdout=out, stderr=err,
+                                        env=dict(os.environ, PYTHONTZPATH=str(zones)))
+
           # The quality workflow already runs full discovery on Linux.
           regressions = ['discover', '-s', 'tests'] if sys.platform == 'win32' else [
               'tests.test_platform_portability', 'tests.test_offline_consumers',
@@ -81,7 +97,7 @@ jobs:
           ]
           for name, args in commands:
               with (evidence / (name + '.stdout')).open('wb') as out, (evidence / (name + '.stderr')).open('wb') as err:
-                  result = subprocess.run([sys.executable, '-X', 'utf8', '-B', *args], stdout=out, stderr=err)
+                  result = run_check(name, args, out, err)
               print(name, result.returncode)
               result.check_returncode()
       - name: Build and consume this exact committed candidate

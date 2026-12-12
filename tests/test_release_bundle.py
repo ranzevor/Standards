@@ -442,12 +442,25 @@ class ReleasePackageTests(unittest.TestCase):
                 out.writestr('Standards-v0.1.0/foo/bar','x')
             with self.assertRaisesRegex(VerificationError,'file/directory'):verify_zip(path)
 
-    def test_source_reader_rejects_symlink_and_casefold_aliases(self):
+    def test_source_reader_rejects_symlink(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);(root/'plain').write_text('content')
             make_symlink(root/'link', root/'plain')
             with self.assertRaisesRegex(ValueError,'symlink'):read_source(root)
-            (root/'link').unlink();(root/'PLAIN').write_text('other')
+
+    def test_source_reader_rejects_casefold_aliases(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            plain, alias = root / 'plain', root / 'PLAIN'
+            plain.write_bytes(b'content')
+            if alias.exists():
+                self.assertTrue(plain.samefile(alias))
+                self.assertEqual(read_source(root), {'plain': b'content'})
+                # A case-insensitive volume lists only one spelling. Supply both entries
+                # to the actual reader without overwriting the first file.
+                self.enterContext(patch.object(Path, 'rglob', return_value=(plain, alias)))
+            else:
+                alias.write_bytes(b'other')
             with self.assertRaisesRegex(ValueError,'collision'):read_source(root)
 
     def test_lookup_adopted_and_clause_identity(self):
