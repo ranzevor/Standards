@@ -87,10 +87,15 @@ class OfflineConsumerTests(unittest.TestCase):
                 base = evidence / '独立 离线消费者' / package / result['archives'][package]['root']
                 base /= 'references' if package == 'agent-skill' else 'source'
                 kind = row['id'].split('-')[1]
-                self.assertIn(str(base / 'checks' / f'project_{kind}.py'), row['argv'])
+                # Windows can expose the same temp directory through an 8.3 alias.
+                script = Path(row['argv'][-3 if kind == 'governance' else -1])
+                expected = base / 'checks' / f'project_{kind}.py'
+                self.assertTrue(script.samefile(expected), f'{script} does not identify {expected}')
                 if kind == 'governance':
                     self.assertEqual(row['argv'][-2], '--project')
-                    self.assertEqual(Path(row['argv'][-1]), base / 'examples/project-governance/project-record.json')
+                    record = Path(row['argv'][-1])
+                    expected = base / 'examples/project-governance/project-record.json'
+                    self.assertTrue(record.samefile(expected), f'{record} does not identify {expected}')
 
     def test_swapped_archive_kinds_fail_before_any_consumer_executes(self):
         evidence = self.base / 'wrong-kinds'
