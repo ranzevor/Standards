@@ -11,7 +11,7 @@ if sys.flags.optimize:
 
 from checks.validation_common import require, read_json, digest, safe_path
 from checks.corpus_contract import extract_document, markdown_blocks, headings
-from tools.verify_release_bundle import valid_version, valid_date
+from tools.verify_release_bundle import valid_version, valid_date, validate_dependency_registry, VerificationError
 
 ROOT = Path(__file__).resolve().parents[1]
 CANONICAL_DOCUMENTS = 162
@@ -55,27 +55,17 @@ def validate_entries(root=ROOT, entries=None):
 
 
 def validate_dependencies(root=ROOT,entries=None):
-    """Check exact current dependency edges, including non-adopted endpoints."""
+    """Check declared interfaces and exact current dependency endpoints."""
     from checks.finite_schema import schema_check
     root=Path(root).resolve()
     entries=validate_entries(root) if entries is None else entries
-    by_id={item['id']:item for item in entries}
     edges=read_json(root/'registry/technical-dependencies.json')
     schema_check(edges,read_json(root/'registry/schemas/technical-dependencies.schema.json'))
-    clauses={(item['document_id'],item['clause_id']) for item in read_json(root/'registry/requirements.json')}
-    keys=set()
-    for edge in edges:
-        source=by_id.get(edge['from_document']);target=by_id.get(edge['to_document'])
-        require(source is not None and target is not None,'unknown graph document identity')
-        require((edge['from_document'],edge['from_clause']) in clauses and
-                (edge['to_document'],edge['to_clause']) in clauses,'graph references unknown clause')
-        require(edge['from_path']==source['path'] and edge['from_sha256']==source['sha256'] and
-                edge['to_path']==target['path'] and edge['to_sha256']==target['sha256'] and
-                edge['to_version']==target['version'],'graph endpoint identity drift')
-        expected='adopted-technical-reference'
-        require(edge['state']==expected,'dependency reference state mismatch')
-        key=(edge['from_document'],edge['from_clause'],edge['to_document'],edge['to_clause'],edge['interface'])
-        require(key not in keys,'duplicate graph edge identity');keys.add(key)
+    try:
+        validate_dependency_registry(edges, read_json(root/'registry/interface-requirements.json'),
+                                     entries, read_json(root/'registry/requirements.json'))
+    except VerificationError as error:
+        require(False, str(error))
     return {'records':len(edges),'scope':'current clauses, hashes, statuses and dependency endpoints'}
 
 

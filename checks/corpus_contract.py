@@ -5,6 +5,7 @@ if sys.flags.optimize:
 import re
 from html.parser import HTMLParser
 from checks.validation_common import require, digest, normalized, substantive
+from tools.verify_release_bundle import heading_slug as slug
 
 HEADING = re.compile(r'^(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$')
 CLAUSE = re.compile(r'^(§\d{1,3}|[A-Z][A-Z0-9]*(?:-[A-Z][A-Z0-9]*)?-?\d{1,4})(?=[\s：:、])(?:[\s：:、]+)(.+)$')
@@ -122,13 +123,6 @@ def headings(blocks):
             match = HEADING.match(block['visible_text'].rstrip('\r\n'))
             result.append({'level':len(match[1]), 'title':match[2], 'line':block['line'], 'match':CLAUSE.match(match[2])})
     return result
-
-
-def slug(value):
-    value = re.sub(r'\[([^]]+)\]\([^)]+\)', r'\1', value)
-    value = re.sub(r'<[^>]+>', '', value).replace('`','').replace('*','').replace('_','')
-    value = re.sub(r'[^\w\-\u4e00-\u9fff ]', '', value.lower()).replace(' ', '-')
-    return value
 
 
 def anchors(text):

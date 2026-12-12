@@ -17,7 +17,7 @@ sys.path.insert(0,str(PROJECT))
 from tools.verify_release_bundle import (
     SCHEMA,MAX_BYTES,MAX_FILES,canonical,checked_path,check_path_set,
     parse_json,validate_registry_bytes,validate_clause_registry,verify_zip,
-    validate_project_release,validate_release_config,
+    validate_project_release,validate_release_config,requires_dependencies,read_dependencies,
 )
 
 ZIP_DATE=(2026,10,27,0,0,0)
@@ -52,12 +52,14 @@ def read_source(root: Path):
 def verify_normative(source):
     registry=parse_json(source['registry/standards.json'])
     summary,paths=validate_registry_bytes(registry,source.__getitem__)
-    validate_clause_registry(parse_json(source['registry/requirements.json']),registry,source.__getitem__)
+    clauses=validate_clause_registry(parse_json(source['registry/requirements.json']),registry,source.__getitem__)
     actual={path for path in source if path.startswith('standards/') and path.endswith('.md')
             and Path(path).name!='README.md'}
     if actual!=paths:
         raise ValueError('registered and packaged normative file sets differ')
     version=validate_project_release(parse_json(source['project.json']))
+    if requires_dependencies(version):
+        read_dependencies(source.__getitem__, registry, clauses)
     config=validate_release_config(parse_json(source['releases/current.json']),version)
     if not source[config['notes_path']].strip():raise ValueError('release notes are empty')
     return {**summary,'version':version}
