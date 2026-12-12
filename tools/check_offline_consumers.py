@@ -17,7 +17,9 @@ import sys
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools.verify_release_bundle import digest_of_file, requires_dependencies, verify_directory, verify_zip
+from tools.verify_release_bundle import (
+    digest_of_file, requires_analysis, requires_dependencies, verify_directory, verify_zip,
+)
 
 
 class ConsumerCheckError(ValueError):
@@ -108,6 +110,29 @@ def check_task_commands(command, label, script, base, cwd, version, edges):
                     label + ' dependency path or reference mismatch')
             require('输入与前置' in endpoint.get('preconditions', {}),
                     label + ' missing clause preconditions on dependency endpoint')
+
+
+def check_analysis(command, label, root, cwd, version):
+    project = root / 'examples/adoption-contracts/commerce-ledger.json'
+    result = command(label + '-analysis', root / 'tools/analyze_adoption.py',
+                     ['--record', str(project), '--stack', 'python',
+                      '--task', 'GitHub PR 合并条件与发行准备', '--limit', '2'],
+                     cwd, stdio_encoding='ascii')
+    require(result['schema'] == 'standards-adoption-analysis/1' and result['version'] == version
+            and result['record']['decision'] == 'not-decided' and result['gaps'] == [],
+            label + ' project identity or adoption decision mismatch')
+    suggestions = result['recommendations']
+    require(suggestions['technologies'][0]['document']['document_id'] == 'STD-L5-007'
+            and len(suggestions['tasks'][0]['candidates']) == 2
+            and suggestions['tasks'][0]['candidates'][0]['id'] == 'STD-PG-015::PGV-02',
+            label + ' missing technology or task candidate')
+    edges = result['dependencies']
+    require(sum(e['origin'] == 'project' and e['trigger'] == 'applies' for e in edges) == 3
+            and any(e['depth'] == 2 and e['from'] == 'STD-L4-BACKEND-003::BE-018'
+                    and e['to'] == 'STD-L4-DATABASE-004::§04'
+                    and e['trigger'] == 'undetermined' for e in edges),
+            label + ' project or transitive dependency mismatch')
+    return result
 
 
 def run(source_archive, skill_archive, evidence_dir):
@@ -216,6 +241,11 @@ def run(source_archive, skill_archive, evidence_dir):
         command('source-contracts', source / 'checks/validate_all.py', [], foreign_cwd)
         check_project_commands(command, 'source', source, foreign_cwd)
         check_project_commands(command, 'skill', skill / 'references', foreign_cwd)
+        if requires_analysis(record['version']):
+            analysis = check_analysis(command, 'source', source, foreign_cwd, record['version'])
+            require(analysis == check_analysis(command, 'skill', skill / 'references',
+                                               foreign_cwd, record['version']),
+                    'Source and Skill project analyses differ')
 
         documents = json.loads((source / 'registry/standards.json').read_bytes())
         clauses = json.loads((source / 'registry/requirements.json').read_bytes())

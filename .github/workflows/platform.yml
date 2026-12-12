@@ -72,6 +72,7 @@ jobs:
               ('contracts', ['checks/validate_all.py']),
               ('regressions', ['-m', 'unittest', 'tests.test_platform_portability',
                                'tests.test_offline_consumers', 'tests.test_lookup_pagination',
+                               'tests.test_adoption_analysis',
                                'tests.test_behavior_eval', 'tests.test_skill_host_tasks', 'tests.test_task_lookup',
                                'tests.test_quickstart_commands', 'tests.test_skill_installation', '-v']),
           ]
