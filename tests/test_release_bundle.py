@@ -43,6 +43,10 @@ def fixture_source(version="0.1.0"):
         previous = None
     elif version == '0.3.0':
         previous = '0.2.3'
+    elif version == '0.3.1':
+        previous = '0.3.0'
+    elif version == '0.4.0':
+        previous = '0.3.1'
     elif version.startswith('0.1.') and int(version.rsplit('.', 1)[1]) > 0:
         previous = '0.1.' + str(int(version.rsplit('.', 1)[1]) - 1)
     else:
@@ -70,6 +74,9 @@ def fixture_source(version="0.1.0"):
     source['registry/requirements.json']=canonical(clauses)
     if tuple(map(int, version.split('.'))) >= (0, 3, 0):
         add_dependencies(source, [(1, 2)])
+    if tuple(map(int, version.split('.'))) >= (0, 4, 0):
+        for name in ('tools/analyze_adoption.py','tools/adoption_records.py','tools/adoption_graph.py'):
+            source[name] = (ROOT / name).read_bytes()
     for name in ('LICENSE','LICENSE-NOTICE.md','NOTICE.md','LICENSES/Apache-2.0.txt',
                  'LICENSES/CC-BY-4.0.txt','tools/verify_release_bundle.py',
                  'tools/skill_lookup.py','skills/ranzevor-standards/SKILL.md.in'):
