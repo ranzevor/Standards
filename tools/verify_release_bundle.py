@@ -51,6 +51,10 @@ def requires_dependencies(version):
     return tuple(map(int, version.split('.'))) >= (0, 3, 0)
 
 
+def requires_analysis(version):
+    return tuple(map(int, version.split('.'))) >= (0, 4, 0)
+
+
 def valid_date(value):
     if not isinstance(value, str) or re.fullmatch(r'\d{4}-\d{2}-\d{2}', value) is None:
         return False
@@ -212,6 +216,10 @@ def validate_manifest(manifest):
               'NOTICE.md','project.json','releases/current.json')}
     if requires_dependencies(version):
         required.update((prefix+DEPENDENCIES, prefix+INTERFACES))
+    if requires_analysis(version):
+        required.update(prefix+'tools/'+name for name in (
+            'analyze_adoption.py','adoption_records.py','adoption_graph.py',
+            'skill_lookup.py','verify_release_bundle.py'))
     fail_if(not (required|wrappers)<=paths,'bundle required files missing')
     source_rows=sorted((row['path'][len(prefix):],row['bytes'],row['sha256'])
                        for row in entries if row['path'].startswith(prefix))

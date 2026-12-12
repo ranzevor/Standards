@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-from tests.test_skill_consumption import SkillConsumptionTests
+from tests import test_skill_consumption
 from tools.skill_lookup import find
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,7 +18,7 @@ class LookupDiagnosticsTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name) / 'source'
         self.root.mkdir()
-        SkillConsumptionTests.write_fixture(self.root)
+        test_skill_consumption.SkillConsumptionTests.write_fixture(self.root)
 
     def cli(self, *options, root=None):
         return subprocess.run(

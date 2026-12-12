@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from checks.core_contract import validate_clause_index, validate
@@ -14,6 +15,40 @@ from checks.validation_common import read_json, ValidationError
 from checks.validate_product import validate_links
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+class LocalLinkTests(unittest.TestCase):
+    def test_identical_bodies_share_parsing_only_within_one_validation(self):
+        from checks.corpus_contract import anchors
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / 'README.md').write_text('[A](a.md#one) [B](b.md#two) [C](a.md#two)\n', encoding='utf-8')
+            for name in ('a.md', 'b.md'):
+                (root / name).write_text('# One\n\n## Two\n', encoding='utf-8')
+            with patch('checks.validate_product.anchors', wraps=anchors) as parse:
+                self.assertEqual(validate_links(root)['anchors_checked'], 3)
+                self.assertEqual(parse.call_count, 1)
+                self.assertEqual(validate_links(root)['anchors_checked'], 3)
+                self.assertEqual(parse.call_count, 2)
+            (root / 'b.md').unlink()
+            with self.assertRaisesRegex(ValidationError, 'missing target'):
+                validate_links(root)
+
+    def test_changed_target_does_not_reuse_earlier_headings(self):
+        from checks.corpus_contract import anchors
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            target = root / 'target.md'
+            target.write_text('# One\n\n## Two\n', encoding='utf-8')
+            (root / 'README.md').write_text('[A](target.md#one) [B](target.md#two)\n', encoding='utf-8')
+
+            def edit_after_read(text):
+                target.write_text('# One\n', encoding='utf-8')
+                return anchors(text)
+
+            with patch('checks.validate_product.anchors', side_effect=edit_after_read):
+                with self.assertRaisesRegex(ValidationError, 'missing local anchor'):
+                    validate_links(root)
 
 
 class PublishedCorpusTests(unittest.TestCase):

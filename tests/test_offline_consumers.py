@@ -74,6 +74,7 @@ class OfflineConsumerTests(unittest.TestCase):
             'skill-text-middle', 'skill-text-end',
             'source-task', 'source-dependencies', 'source-dependents',
             'skill-task', 'skill-dependencies', 'skill-dependents',
+            'source-analysis', 'skill-analysis',
         ])
         self.assertEqual(result['other_platforms'], 'not-run')
         self.assertTrue(all(row['exit_code'] == 0 for row in result['commands']))

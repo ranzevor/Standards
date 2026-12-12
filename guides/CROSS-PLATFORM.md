@@ -48,6 +48,8 @@ Source 登记与索引检查、Source 合同检查以及两种包内的条款查
 重定向环境执行，并验证输出是 UTF-8 JSON、条款身份正确且返回路径指向实际文件。
 对 0.3.0 及以上版本，两个包还分别检索 PR 合并与发行准备任务，检查限定范围和原文
 行号，再查询发行准备的直接依赖和检查结果的两级使用方，核实接口方向、条件和两端文件。
+对 0.4.0 及以上版本，两个包还分别分析同一交易账示例，核对技术栈推荐、任务候选、
+项目接口和两级待判断依赖，比较两份 JSON 结果是否相同。
 跨平台回归还核对行为评测的输入字节、宿主任务夹具和中英文任务检索。实际宿主执行
 按[宿主任务说明](SKILL-HOST-TASKS.md)单独核对。
 执行使用 Python 标准库，不依赖原仓库的 `.git`、个人 Skill 目录或第三方 Python 包。
@@ -65,7 +67,17 @@ Source 登记与索引检查、Source 合同检查以及两种包内的条款查
 [平台工作流](../.github/workflows/platform.yml)可由维护者手动触发，首次使用说明、检索入口或对应回归发生变化的 PR 也会触发；分别使用
 `ubuntu-latest` 和 `windows-latest`。它固定 Actions 提交、只申请 `contents: read`，
 检出不保留凭据，不执行发布或个人安装。工作流在准确候选提交上运行源检查、跨平台
-回归和两个独立消费者，并保留分平台证据。Windows 原生执行公开 PowerShell 示例的成功、下载失败、摘要错误、解压失败、校验失败和查询失败场景，同时检查原工作目录与错误偏好恢复。网络传输使用合成下载输入；实际 PowerShell、ZIP 解压和 Python 退出码均由原生命令处理。
+回归和两个独立消费者，并保留分平台证据。
+
+Windows 作业使用 `python -m unittest discover -s tests -v` 运行完整测试集，覆盖项目采用、
+治理记录、Git 状态转换和本地钩子。Linux 的完整回归在质量工作流的 `contracts` 作业中
+执行，平台作业另跑跨平台消费用例。各平台按实际环境列出跳过项。
+
+日历示例使用 Python [zoneinfo](https://docs.python.org/3.12/library/zoneinfo.html) 和 IANA 时区数据。
+Windows 作业将固定摘要的 [tzdata 2025.2](https://pypi.org/project/tzdata/2025.2/) 解包到运行器临时目录，
+只为回归进程设置 `PYTHONTZPATH`。Source 和 Agent Skill 的离线命令沿用原有环境。
+
+Windows 原生执行公开 PowerShell 示例的成功、下载失败、摘要错误、解压失败、校验失败和查询失败场景，同时检查原工作目录与错误偏好恢复。网络传输使用合成下载输入；实际 PowerShell、ZIP 解压和 Python 退出码均由原生命令处理。
 
 仓库质量与发行工作流使用 GitHub 托管的 Ubuntu Runner。此平台工作流使用
 GitHub 托管的 Ubuntu 和 Windows Runner。维护者确认对应

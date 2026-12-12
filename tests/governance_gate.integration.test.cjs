@@ -43,9 +43,20 @@ test('读取 GitHub 实时 PR、完整提交列表并拒绝过时事件或无效
   }
 });
 
-test('已安装的本地钩子只执行 Git 私有目录中的受信校验器',()=>{
+function runHookCommand(cwd,command,args){
+  const result=cp.spawnSync(command,args,{cwd,encoding:'utf8',timeout:15000});
+  if(result.error) throw result.error;
+  assert.ok(Number.isInteger(result.status),'钩子测试子进程未返回退出码');
+  return result;
+}
+function closeHookFixture(work){
+  // A Git child can still hold the working directory after the installer times out.
+  return fs.promises.rm(work,{recursive:true,force:true,maxRetries:8,retryDelay:500});
+}
+
+test('已安装的本地钩子只执行 Git 私有目录中的受信校验器',async()=>{
   const work=fs.mkdtempSync(path.join(os.tmpdir(),'governance-hook-'));
-  const run=(command,args)=>cp.spawnSync(command,args,{cwd:work,encoding:'utf8',timeout:15000});
+  const run=(command,args)=>runHookCommand(work,command,args);
   try{
     assert.equal(run('git',['init','-q']).status,0);
     const script=path.join(work,'.github','scripts');
@@ -74,14 +85,22 @@ test('已安装的本地钩子只执行 Git 私有目录中的受信校验器',(
     assert.notEqual(invalid.status,0,invalid.stdout+invalid.stderr);
     assert((invalid.stdout+invalid.stderr).includes('提交'),'钩子必须仍然执行校验');
   }finally{
-    fs.rmSync(work,{recursive:true,force:true});
+    await closeHookFixture(work);
   }
 });
 
 const validHookMessage='fix(governance): 修正已安装钩子的权限隔离规则\n\n提交检查只执行 Git 私有目录里的校验器，工作树变更不会覆盖现有提交检查或降低门禁强度。';
-function hookFixture(){
+async function hookFixture(){
   const work=fs.mkdtempSync(path.join(os.tmpdir(),'governance-hook-cases-'));
-  const run=(command,args,cwd=work)=>cp.spawnSync(command,args,{cwd,encoding:'utf8',timeout:15000});
+  try{
+    return prepareHookFixture(work);
+  }catch(error){
+    await closeHookFixture(work);
+    throw error;
+  }
+}
+function prepareHookFixture(work){
+  const run=(command,args,cwd=work)=>runHookCommand(cwd,command,args);
   assert.equal(run('git',['init','-q']).status,0);
   for(const [key,value] of [['user.name','Test Maintainer'],['user.email','maintainer@example.test']])
     assert.equal(run('git',['config',key,value]).status,0);
@@ -93,11 +112,34 @@ function hookFixture(){
   const install=(cwd=work)=>run(process.execPath,[path.join(root,'governance','install_commit_hook.cjs')],cwd);
   const commit=(message=validHookMessage,cwd=work)=>
     run('git',['-c','commit.gpgsign=false','commit','--allow-empty','-m',message],cwd);
-  return {work,run,script,install,commit,close:()=>fs.rmSync(work,{recursive:true,force:true})};
+  return {work,run,script,install,commit,close:()=>closeHookFixture(work)};
 }
 
-test('保留 Git 私有目录已有的非 commit-msg 钩子，且拒绝覆盖独立 commit-msg',()=>{
-  const env=hookFixture();
+async function closeLinkedFixture(env,linked){
+  try{
+    if(fs.existsSync(linked)) env.run('git',['worktree','remove','--force',linked]);
+  }finally{
+    await env.close();
+  }
+}
+
+test('钩子夹具初始化和工作树移除失败时仍清理并报告原错误',async t=>{
+  const failure=Object.assign(new Error('synthetic timeout'),{code:'ETIMEDOUT'});
+  let created;
+  t.mock.method(cp,'spawnSync',(_cmd,_args,options)=>{
+    created=options.cwd;
+    return {status:null,error:failure};
+  });
+  await assert.rejects(hookFixture(),error=>error===failure);
+  assert.equal(fs.existsSync(created),false);
+  const linked=fs.mkdtempSync(path.join(os.tmpdir(),'governance-linked-case-'));
+  const env={run:()=>{throw failure;},close:()=>closeHookFixture(linked)};
+  await assert.rejects(closeLinkedFixture(env,linked),error=>error===failure);
+  assert.equal(fs.existsSync(linked),false);
+});
+
+test('保留 Git 私有目录已有的非 commit-msg 钩子，且拒绝覆盖独立 commit-msg',async()=>{
+  const env=await hookFixture();
   try{
     const hooks=path.join(env.work,'.git','hooks');
     const preCommit=path.join(hooks,'pre-commit');
@@ -112,8 +154,8 @@ test('保留 Git 私有目录已有的非 commit-msg 钩子，且拒绝覆盖独
     assert.notEqual(denied.status,0,'原有 pre-commit 必须继续拦截提交');
     fs.rmSync(preCommit);
     assert.equal(env.commit().status,0);
-  }finally{env.close();}
-  const conflict=hookFixture();
+  }finally{await env.close();}
+  const conflict=await hookFixture();
   try{
     const hook=path.join(conflict.work,'.git','hooks','commit-msg');
     fs.writeFileSync(hook,'#!/bin/sh\nexit 45\n',{mode:0o755});
@@ -122,11 +164,11 @@ test('保留 Git 私有目录已有的非 commit-msg 钩子，且拒绝覆盖独
     assert.match(result.stderr,/独立 commit-msg/);
     assert.equal(fs.readFileSync(hook,'utf8'),'#!/bin/sh\nexit 45\n');
     assert.notEqual(conflict.commit().status,0);
-  }finally{conflict.close();}
+  }finally{await conflict.close();}
 });
 
-test('工作树旧钩子冲突时拒绝覆盖，审查迁移到 Git 私有路径后保留原门禁',()=>{
-  const env=hookFixture();
+test('工作树旧钩子冲突时拒绝覆盖，审查迁移到 Git 私有路径后保留原门禁',async()=>{
+  const env=await hookFixture();
   try{
     const legacy=path.join(env.work,'.githooks');
     fs.mkdirSync(legacy);
@@ -143,11 +185,11 @@ test('工作树旧钩子冲突时拒绝覆盖，审查迁移到 Git 私有路径
     assert.notEqual(env.commit().status,0,'迁移后的既有检查必须仍生效');
     fs.rmSync(privateHook);
     assert.equal(env.commit().status,0);
-  }finally{env.close();}
+  }finally{await env.close();}
 });
 
-test('工作树级 core.hooksPath 优先级和关联工作树安装后实际执行受信钩子',()=>{
-  const env=hookFixture();
+test('工作树级 core.hooksPath 优先级和关联工作树安装后实际执行受信钩子',async()=>{
+  const env=await hookFixture();
   const linked=path.join(env.work,'linked');
   try{
     fs.writeFileSync(path.join(env.work,'seed.txt'),'seed\n');
@@ -161,7 +203,8 @@ test('工作树级 core.hooksPath 优先级和关联工作树安装后实际执�
     const installed=env.install(linked);
     assert.equal(installed.status,0,installed.stderr);
     const effective=env.run('git',['config','--get','core.hooksPath'],linked).stdout.trim();
-    assert.ok(effective.startsWith(path.join(env.work,'.git','standards-hooks-')),effective);
+    const common=fs.realpathSync.native(path.join(env.work,'.git'));
+    assert.ok(effective.startsWith(path.join(common,'standards-hooks-')),effective);
     assert.equal(env.run('git',['config','--worktree','--get','core.hooksPath'],linked).stdout.trim(),effective);
     assert.equal(env.run('git',['config','--get','core.hooksPath']).status,1,'不覆盖主工作树配置');
     assert.equal(env.commit(validHookMessage,linked).status,0);
@@ -170,13 +213,12 @@ test('工作树级 core.hooksPath 优先级和关联工作树安装后实际执�
     assert.equal(env.commit(validHookMessage,linked).status,0,'不能重新执行工作树中的钩子');
     assert.notEqual(env.commit('fix(api): fix login bug',linked).status,0);
   }finally{
-    if(fs.existsSync(linked)) env.run('git',['worktree','remove','--force',linked]);
-    env.close();
+    await closeLinkedFixture(env,linked);
   }
 });
 
-test('工作树现有 commit-msg 钩子不得在安装成功时被静默停用',()=>{
-  const env=hookFixture();
+test('工作树现有 commit-msg 钩子不得在安装成功时被静默停用',async()=>{
+  const env=await hookFixture();
   try{
     assert.equal(env.run('git',['config','extensions.worktreeConfig','true']).status,0);
     assert.equal(env.run('git',['config','--worktree','core.hooksPath','.githooks']).status,0);
@@ -192,11 +234,11 @@ test('工作树现有 commit-msg 钩子不得在安装成功时被静默停用',
     assert.notEqual(env.run('git',['config','--get','core.hooksPath']).stdout.trim(),'.githooks');
     assert.equal(env.commit().status,0);
     assert.notEqual(env.commit('fix(api): fix login bug').status,0);
-  }finally{env.close();}
+  }finally{await env.close();}
 });
 
-test('重装失败不替换旧版校验器；下一次真实提交仍使用完整旧版',()=>{
-  const env=hookFixture();
+test('重装失败不替换旧版校验器；下一次真实提交仍使用完整旧版',async()=>{
+  const env=await hookFixture();
   try{
     assert.equal(env.install().status,0);
     assert.equal(env.commit().status,0);
@@ -209,11 +251,11 @@ test('重装失败不替换旧版校验器；下一次真实提交仍使用完�
     assert.equal(fs.readFileSync(hook,'utf8'),previous);
     assert.equal(env.commit().status,0,'失败重装后，旧版仍接受合法提交');
     assert.notEqual(env.commit('fix(api): fix login bug').status,0,'失败重装后，旧版仍拒绝违规提交');
-  }finally{env.close();}
+  }finally{await env.close();}
 });
 
-test('成功重装只在准备完整版本后更新已启用钩子',()=>{
-  const env=hookFixture();
+test('成功重装只在准备完整版本后更新已启用钩子',async()=>{
+  const env=await hookFixture();
   try{
     assert.equal(env.install().status,0);
     assert.equal(env.commit().status,0);
@@ -221,12 +263,12 @@ test('成功重装只在准备完整版本后更新已启用钩子',()=>{
     const installed=env.install();
     assert.equal(installed.status,0,installed.stderr);
     assert.notEqual(env.commit().status,0,'成功重装必须执行新版校验器');
-  }finally{env.close();}
+  }finally{await env.close();}
 });
 
-test('Git 私有目录钩子符号链接不得重新指向工作树可执行文件',()=>{
+test('Git 私有目录钩子符号链接不得重新指向工作树可执行文件',async()=>{
   if(process.platform==='win32') return;
-  const env=hookFixture();
+  const env=await hookFixture();
   try{
     const privateHook=path.join(env.work,'.git','hooks','pre-commit');
     const untrusted=path.join(env.work,'pre-commit.sh');
@@ -235,12 +277,12 @@ test('Git 私有目录钩子符号链接不得重新指向工作树可执行文�
     const refused=env.install();
     assert.notEqual(refused.status,0);
     assert.match(refused.stderr,/链接指向外部路径/);
-  }finally{env.close();}
+  }finally{await env.close();}
 });
 
-test('不存在的钩子目录经外部符号链接父路径时拒绝安装，随后仍可安装受信钩子',()=>{
+test('不存在的钩子目录经外部符号链接父路径时拒绝安装，随后仍可安装受信钩子',async()=>{
   if(process.platform==='win32') return;
-  const env=hookFixture();
+  const env=await hookFixture();
   try{
     const outside=path.join(env.work,'external-hooks');
     fs.mkdirSync(outside);
@@ -254,23 +296,23 @@ test('不存在的钩子目录经外部符号链接父路径时拒绝安装，�
     assert.equal(env.install().status,0);
     assert.equal(env.commit().status,0);
     assert.notEqual(env.commit('fix(api): invalid login').status,0);
-  }finally{env.close();}
+  }finally{await env.close();}
 });
 
-test('即使符号链接指向 Git 私有目录，也拒绝通过可重定向的中间父路径安装',()=>{
+test('即使符号链接指向 Git 私有目录，也拒绝通过可重定向的中间父路径安装',async()=>{
   if(process.platform==='win32') return;
-  const env=hookFixture();
+  const env=await hookFixture();
   try{
     fs.symlinkSync(path.join(env.work,'.git','hooks'),path.join(env.work,'.git','link'),'dir');
     assert.equal(env.run('git',['config','core.hooksPath','.git/link/nested']).status,0);
     const refused=env.install();
     assert.notEqual(refused.status,0);
     assert.match(refused.stderr,/符号链接/);
-  }finally{env.close();}
+  }finally{await env.close();}
 });
 
-test('关联工作树安装共享钩子后删除该工作树，主仓库提交仍保留校验',()=>{
-  const env=hookFixture();
+test('关联工作树安装共享钩子后删除该工作树，主仓库提交仍保留校验',async()=>{
+  const env=await hookFixture();
   const linked=path.join(env.work,'linked');
   try{
     fs.writeFileSync(path.join(env.work,'seed.txt'),'seed\n');
@@ -281,20 +323,19 @@ test('关联工作树安装共享钩子后删除该工作树，主仓库提交�
     const installed=env.install(linked);
     assert.equal(installed.status,0,installed.stderr);
     const hook=fs.readFileSync(path.join(env.work,'.git','hooks','commit-msg'),'utf8');
-    const common=fs.realpathSync(path.join(env.work,'.git')).split(path.sep).join('/');
+    const common=fs.realpathSync.native(path.join(env.work,'.git')).split(path.sep).join('/');
     assert.ok(hook.includes(common+'/standards-hooks-'),'依赖必须位于共同 Git 目录');
     assert.ok(!hook.includes(common+'/worktrees/linked/standards-hooks-'));
     assert.equal(env.run('git',['worktree','remove','--force',linked]).status,0);
     assert.equal(env.commit().status,0,'删除关联工作树后仍应接受合法提交');
     assert.notEqual(env.commit('fix(api): invalid login').status,0,'共享钩子仍应拒绝违规消息');
   }finally{
-    if(fs.existsSync(linked)) env.run('git',['worktree','remove','--force',linked]);
-    env.close();
+    await closeLinkedFixture(env,linked);
   }
 });
 
-test('管理标记不能授权覆盖附加在 exec 前的独立检查',()=>{
-  const env=hookFixture();
+test('管理标记不能授权覆盖附加在 exec 前的独立检查',async()=>{
+  const env=await hookFixture();
   try{
     assert.equal(env.install().status,0);
     const hook=path.join(env.work,'.git','hooks','commit-msg');
@@ -308,11 +349,11 @@ test('管理标记不能授权覆盖附加在 exec 前的独立检查',()=>{
     assert.match(refused.stderr,/修改过的 commit-msg/);
     assert.equal(fs.readFileSync(hook,'utf8'),guarded);
     assert.notEqual(env.commit().status,0,'附加的有效检查不得被移除');
-  }finally{env.close();}
+  }finally{await env.close();}
 });
 
-test('受管理钩子指向非标准执行文件时禁止重装覆盖',()=>{
-  const env=hookFixture();
+test('受管理钩子指向非标准执行文件时禁止重装覆盖',async()=>{
+  const env=await hookFixture();
   try{
     assert.equal(env.install().status,0);
     const hook=path.join(env.work,'.git','hooks','commit-msg');
@@ -323,11 +364,11 @@ test('受管理钩子指向非标准执行文件时禁止重装覆盖',()=>{
     fs.writeFileSync(hook,changed);
     assert.notEqual(env.install().status,0);
     assert.equal(fs.readFileSync(hook,'utf8'),changed);
-  }finally{env.close();}
+  }finally{await env.close();}
 });
 
-test('共享 core.hooksPath 指向可删除的关联工作树元数据时拒绝安装',()=>{
-  const env=hookFixture();
+test('共享 core.hooksPath 指向可删除的关联工作树元数据时拒绝安装',async()=>{
+  const env=await hookFixture();
   const linked=path.join(env.work,'linked');
   try{
     fs.writeFileSync(path.join(env.work,'seed.txt'),'seed\n');
@@ -343,13 +384,12 @@ test('共享 core.hooksPath 指向可删除的关联工作树元数据时拒绝�
     assert.match(refused.stderr,/共享钩子路径/);
     assert.equal(fs.existsSync(target),false,'不能安装即将失效的共享钩子路径');
   }finally{
-    if(fs.existsSync(linked)) env.run('git',['worktree','remove','--force',linked]);
-    env.close();
+    await closeLinkedFixture(env,linked);
   }
 });
 
-test('关联工作树专属的 Git 私有钩子路径可安装且不修改主工作树的配置',()=>{
-  const env=hookFixture();
+test('关联工作树专属的 Git 私有钩子路径可安装且不修改主工作树的配置',async()=>{
+  const env=await hookFixture();
   const linked=path.join(env.work,'linked');
   try{
     fs.writeFileSync(path.join(env.work,'seed.txt'),'seed\n');
@@ -368,7 +408,6 @@ test('关联工作树专属的 Git 私有钩子路径可安装且不修改主工
     assert.equal(env.commit(validHookMessage,linked).status,0);
     assert.notEqual(env.commit('fix(api): invalid login',linked).status,0);
   }finally{
-    if(fs.existsSync(linked)) env.run('git',['worktree','remove','--force',linked]);
-    env.close();
+    await closeLinkedFixture(env,linked);
   }
 });

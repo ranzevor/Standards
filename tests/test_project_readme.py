@@ -97,6 +97,9 @@ python check.py
         self.write('guide-dir/README.md', '# Directory\n')
         self.write('extra.md', '[Guide](guide-dir/)')
         self.assertEqual(validate_document_links(self.root, 'extra.md')[1]['local'], 1)
+        # The supplied root and the resolved directory can spell the same path differently.
+        alias = self.root / '..' / self.root.name
+        self.assertEqual(validate_document_links(alias, 'extra.md')[1]['local'], 1)
     def test_valid_heading_and_unicode_fragment_neighbor(self):
         self.write('中文 指南.md', '# 中文标题\n')
         self.write('extra.md', '[中文](%E4%B8%AD%E6%96%87%20%E6%8C%87%E5%8D%97.md#%E4%B8%AD%E6%96%87%E6%A0%87%E9%A2%98)')

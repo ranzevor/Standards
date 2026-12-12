@@ -32,6 +32,10 @@ Source 和 Agent Skill 共用检索脚本。新参数分别启用任务排序与
 
 从 0.3.0 起，两种发行包都包含 `registry/technical-dependencies.json` 与 `registry/interface-requirements.json`。当前规范集合已有必要消费点，两份登记均应非空。构建和验包时，逐条核对依赖的两端身份和目标锚点，仅用必要依赖核对消费声明中的接口和触发条件。早期版本按其原有清单要求验包。
 
+## 0.4.0 项目采用分析
+
+从 0.4.0 起，Source 的 `source/tools/` 和 Agent Skill 的 `references/tools/` 均提供 `analyze_adoption.py`、`adoption_records.py` 和 `adoption_graph.py`，与同一目录的检索和验证模块配套。两个发行包分别运行[项目采用分析](../guides/ADOPTION.md)并比较结果。旧包仍按对应版本的清单要求校验。
+
 ## 变更与审查
 
 每版以分支和 PR 提交，列具体问题、受影响对象、兼容影响、正反例和实际验证。作者自查与独立审查分别绑定准确提交。审查者应独立核对机制与边界；候选改变后复核受影响部分。合并前处理开放阻断，集成结果按准确 tree 检查。
