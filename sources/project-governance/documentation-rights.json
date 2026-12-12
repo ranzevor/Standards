@@ -3,7 +3,7 @@
   "readme_contract": {
     "additional_badges": [
       {
-        "claim": "0.2.3",
+        "claim": "0.3.0",
         "evidence": {
           "field": "version",
           "mode": "json-field",
@@ -12,9 +12,9 @@
         "id": "version",
         "kind": "version",
         "object": "Version",
-        "target": "releases/v0.2.3.md",
+        "target": "releases/v0.3.0.md",
         "color": "blue",
-        "url": "https://img.shields.io/badge/Version-0.2.3-blue"
+        "url": "https://img.shields.io/badge/Version-0.3.0-blue"
       },
       {
         "claim": "CC BY 4.0",
@@ -327,6 +327,7 @@
     "semantic_equivalence": "requires read-through; matching navigation/commands are only finite correspondence checks",
     "shell_blocks": [
       "python -X utf8 -B verify.py\ncd source\npython -X utf8 -B tools/skill_lookup.py --document-id STD-PG-005 --clause-id PGE-05",
+      "python -X utf8 -B tools/skill_lookup.py --task \"GitHub PR merge and release readiness\" --limit 5\npython -X utf8 -B tools/skill_lookup.py --dependencies STD-PG-015::PGV-02",
       "python -X utf8 -B checks/validate_all.py\npython -X utf8 -B -m unittest discover -s tests -v"
     ],
     "badge_protocol": "shields-static/1"
