@@ -65,6 +65,10 @@ python -X utf8 -B scripts/lookup.py --dependencies STD-PG-009 --depth all
 
 查询只遍历 `registry/technical-dependencies.json` 中的关系，并与 `registry/interface-requirements.json` 核对。普通文内链接不参与遍历。合法起点没有已登记关系时返回空结果。起点无法识别、登记文件缺失或两端身份不一致时查询失败，可用 `--error-json` 查看分类。
 
+## 对照项目已有选择
+
+在 Skill 根目录运行 `python -X utf8 -B references/tools/analyze_adoption.py --project ../my-project --task "子进程实际退出码"`，将项目路径换成实际目录。根目录没有 `adoption.json` 时，可用 `--record` 指明记录。`recommendations` 展示技术文档与任务候选，`gaps` 列出记录缺口，`review` 列出需要结合项目事实判断的事项。文档路径相对于 `references/`。比较旧版、解释结果和退出码见[项目采用分析](ADOPTION.md)。
+
 ## 连续读取检索结果
 
 先限定领域或文档，再搜索正文。例如：
