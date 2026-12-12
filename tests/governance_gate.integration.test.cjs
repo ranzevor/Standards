@@ -281,8 +281,9 @@ test('关联工作树安装共享钩子后删除该工作树，主仓库提交�
     const installed=env.install(linked);
     assert.equal(installed.status,0,installed.stderr);
     const hook=fs.readFileSync(path.join(env.work,'.git','hooks','commit-msg'),'utf8');
-    assert.ok(hook.includes(path.join(env.work,'.git','standards-hooks-')),'依赖必须位于共同 Git 目录');
-    assert.ok(!hook.includes(path.join('.git','worktrees','linked','standards-hooks-')));
+    const common=fs.realpathSync(path.join(env.work,'.git')).split(path.sep).join('/');
+    assert.ok(hook.includes(common+'/standards-hooks-'),'依赖必须位于共同 Git 目录');
+    assert.ok(!hook.includes(common+'/worktrees/linked/standards-hooks-'));
     assert.equal(env.run('git',['worktree','remove','--force',linked]).status,0);
     assert.equal(env.commit().status,0,'删除关联工作树后仍应接受合法提交');
     assert.notEqual(env.commit('fix(api): invalid login').status,0,'共享钩子仍应拒绝违规消息');

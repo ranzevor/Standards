@@ -11,6 +11,15 @@ from checks.behavior_cases import validate_suite
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def quality_gate_bash():
+    # The Windows system bash.exe launches WSL without the job's Windows environment.
+    if os.name == "nt" and (git := shutil.which("git")):
+        git_bash = Path(git).resolve().parent.parent / "bin" / "bash.exe"
+        if git_bash.is_file():
+            return str(git_bash)
+    return shutil.which("bash")
+
+
 class GitHubGovernanceTests(unittest.TestCase):
     def source(self, name):
         return (ROOT / name).read_text(encoding="utf-8")
@@ -155,8 +164,10 @@ class GitHubGovernanceTests(unittest.TestCase):
                     workflow,
                 )
 
-    @unittest.skipUnless(shutil.which("bash"), "Bash is required to exercise the Linux quality gate")
     def test_validate_step_rejects_failed_skipped_cancelled_and_missing_dependencies(self):
+        bash = quality_gate_bash()
+        if not bash:
+            self.skipTest("Bash is required to exercise the Linux quality gate")
         quality = self.source(".github/workflows/quality.yml")
         block = quality.split(
             "      - name: Reject incomplete or failed required prerequisites\n", 1
@@ -185,17 +196,15 @@ class GitHubGovernanceTests(unittest.TestCase):
         ):
             with self.subTest(contracts=contracts, consumers=consumers):
                 result = subprocess.run(
-                    ["bash", "-e", "-c", script],
+                    [bash, "-e", "-c", script],
                     env={**os.environ, "CONTRACTS_RESULT": contracts,
                          "CONSUMERS_RESULT": consumers},
                     capture_output=True, timeout=10,
                 )
-                self.assertEqual(
-                    result.returncode == 0,
-                    contracts == consumers == "success",
-                    result.stdout.decode("utf-8", "replace") +
-                    result.stderr.decode("utf-8", "replace"),
-                )
+                output = (result.stdout + result.stderr).decode("utf-8", "replace")
+                self.assertIn(f"contracts={contracts}; native-consumers={consumers}", output)
+                self.assertEqual(result.returncode, 0 if contracts == consumers == "success" else 1,
+                                 output)
 
     def test_skill_routes_to_current_opc_flow(self):
         skill = self.source("skills/ranzevor-standards/SKILL.md.in")

@@ -27,8 +27,12 @@ class Sandbox:
         self.repos = []
         for name in ('home', 'xdg', 'empty-template'):
             (self.root / name).mkdir()
+        search_path = '/usr/local/bin:/usr/bin:/bin'
+        if os.name == 'nt':
+            git = shutil.which('git')
+            search_path = os.pathsep.join((str(Path(git).parent), os.defpath)) if git else os.defpath
         self.env = {
-            'PATH': '/usr/local/bin:/usr/bin:/bin',
+            'PATH': search_path,
             'HOME': str(self.root / 'home'),
             'XDG_CONFIG_HOME': str(self.root / 'xdg'),
             'GIT_CONFIG_NOSYSTEM': '1',
