@@ -95,6 +95,44 @@ class RecordTests(unittest.TestCase):
             with self.subTest(options=options), self.assertRaises(LookupInputError):
                 analyze(**options)
 
+    def test_governance_decision_and_check_definitions(self):
+        raw = json.loads(GOVERNANCE.read_bytes())
+        adoption = raw['adoption']
+        adoption['state'] = 'adopted'
+        parsed = read_selection(raw)
+        self.assertEqual(parsed.decision, 'adopted')
+        self.assertEqual({gap['field'] for gap in parsed.gaps if gap['code'] == 'decision-conflict'},
+                         {'example_only', 'adoption.decision.state'})
+        raw['example_only'] = False
+        adoption['decision'] = {'state': 'approved'}
+        self.assertEqual(read_selection(raw).gaps, [{'code': 'missing-decision-attribution'}])
+        adoption['decision'].update(actor='synthetic actor', at='2026-01-01T12:00:00Z', reference='fixture')
+        self.assertFalse(read_selection(raw).gaps)
+        clause = next(c for doc in adoption['selections'] for c in doc['clauses']
+                      if c['applicability'] == 'applicable')
+        clause.update(acceptance_ids=[], manual_criteria=[])
+        self.assertEqual(read_selection(raw).gaps[0]['code'], 'missing-check-contract')
+
+    def test_unattributed_or_example_decisions_are_not_accepted(self):
+        raw = json.loads((CONTRACTS / 'offline-cli.json').read_bytes())
+        raw['decision']['actor'] = 'synthetic actor'
+        self.assertEqual(read_selection(raw).gaps, [{'code': 'decision-conflict', 'field': 'attribution'}])
+        raw['decision'].update(status='adopted', at='2026-01-01T12:00:00Z', authority_reference='fixture')
+        raw['standards'][0]['selection'] = 'adopted'
+        self.assertEqual(read_selection(raw).gaps, [{'code': 'decision-conflict', 'field': 'example_only'}])
+        raw['example_only'] = False
+        self.assertFalse(read_selection(raw).gaps)
+        raw['decision']['actor'] = ''
+        self.assertEqual(read_selection(raw).gaps, [{'code': 'missing-decision-attribution'}])
+
+    def test_self_reference_is_not_a_pair_of_mutual_references(self):
+        raw = json.loads((CONTRACTS / 'offline-cli.json').read_bytes())
+        edge = dict(raw['dependencies'][0], kind='technical-reference')
+        raw['dependencies'] = [edge, {**edge, 'to': edge['from'], 'from': edge['to']}]
+        self.assertFalse(read_selection(raw).gaps)
+        edge['to'] = edge['from']
+        self.assertEqual(read_selection(raw).gaps[0]['code'], 'self-dependency')
+
     def test_root_markers_are_file_names_only(self):
         with tempfile.TemporaryDirectory() as t:
             project = Path(t)
@@ -259,6 +297,33 @@ class ComparisonTests(unittest.TestCase):
         result = analyze_selection(self.after, selection, [], self.before)
         self.assertEqual(len(result['dependencies']), 1)
         self.assertFalse(result['impact']['affected'] or result['gaps'] or result['review'])
+
+    def test_interface_change_propagates_only_through_potential_consumption(self):
+        prior = copy.deepcopy(self.before)
+        selection = select(prior, cid(1), cid(2))
+        selection.format = 'standards-governance-project/1'
+        active = (cid(1), cid(2), '接口 1-2')
+        inactive = (cid(2), cid(3), '接口 2-3')
+        reference = (cid(2), cid(4), '参考')
+        prior.edges[reference] = dict(prior.edges[inactive], required=False, interface=reference[2],
+                                      to_document='STD-L0-004', to_clause='ARC-004')
+        selection.link(active, 'binding', 'applies', prior.edges[active]['condition'])
+        selection.link(inactive, 'binding', 'not-triggered', prior.edges[inactive]['condition'])
+        now = copy.deepcopy(prior)
+        for key in (inactive, reference):
+            now.edges[key]['verification_owner'] = '新责任方'
+        result = analyze_selection(now, selection, [], prior)
+        self.assertEqual(len(result['impact']['interface_changes']), 2)
+        self.assertFalse(result['impact']['affected'] or result['gaps'] or result['review'])
+        now.edges[inactive]['condition'] = '新条件'
+        result = analyze_selection(now, selection, [], prior)
+        self.assertIn('condition-drift', codes(result))
+        self.assertEqual(codes(result, 'review'), {'review-condition', 'review-impact'})
+        self.assertEqual([a['path'] for a in result['impact']['affected']], [[cid(1), cid(2)], [cid(2)]])
+        now = copy.deepcopy(prior)
+        now.edges[active]['verification_owner'] = '新责任方'
+        result = analyze_selection(now, selection, [], prior)
+        self.assertEqual(result['impact']['affected'], [{'id': cid(1), 'path': [cid(1)]}])
 
     def test_document_movement_and_version_drift_do_not_imply_changed_clause_text(self):
         now = copy.deepcopy(self.before)

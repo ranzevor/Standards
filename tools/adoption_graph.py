@@ -193,6 +193,7 @@ def _contract(edge):
 def _impact(selection, prior, current):
     """Compare relevant bodies and interfaces, including removed dependency paths."""
     reverse = defaultdict(set)
+    relevant = set()
     reachable = set(selection.clauses)
     keys = prior.edges.keys() | current.edges.keys() | selection.links.keys()
     adjacency = _adjacency(keys)
@@ -203,6 +204,7 @@ def _impact(selection, prior, current):
             if not any(_trigger(key, snap.edges.get(key), selection) in ('applies', 'undetermined')
                        for snap in (prior, current)):
                 continue
+            relevant.add(key)
             target = key[1]
             reverse[target].add(source)
             if target not in reachable:
@@ -229,7 +231,8 @@ def _impact(selection, prior, current):
         old, new = _contract(prior.edges.get(key)), _contract(current.edges.get(key))
         if old != new:
             interfaces.append({**_link(key), 'change': _change(old, new), 'before': old, 'after': new})
-            changed.add(key[0])
+            if key in relevant:
+                changed.add(key[0])
 
     # One shortest witness per selected consumer, with stable tie breaking.
     paths = {key: [key] for key in sorted(changed)}

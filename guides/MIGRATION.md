@@ -25,7 +25,7 @@ python -X utf8 -B tools/analyze_adoption.py --record ../project/adoption.json --
 
 先核对 `documents` 中的固定身份、旧版和当前值。`baseline-mismatch` 表示旧数据与项目固定身份不符，需先找准基线。`impact.document_changes` 列出版本、路径或字节变化；`clause_changes` 按完整条款 ID 和正文摘要识别新增、删除或修改，单独移动行号不会导致正文变更。`interface_changes` 比较新旧可达接口的条件、必要性、核验责任和语义依据。
 
-`impact.affected` 给出每个可能受影响的已选条款和一条最短路径，从使用方追到变更处。路径同时考虑旧版与新版的必要关系以及尚未判定的条件，保留已移除接口的影响。沿路径核对项目触发事实、原文语义和需重验的检查。
+`impact.affected` 给出每个可能受影响的已选条款和一条最短路径，从使用方追到变更处。只要旧版或新版的一端需要消费或尚待判断，就会追溯该接口的使用方，保留已移除接口的影响。如果两版都明确不触发或只作技术参考，核验责任的变化仍列在 `interface_changes`，但不向上游传播。沿路径核对项目触发事实、原文语义和需重验的检查。
 
 ## 仓库检查
 

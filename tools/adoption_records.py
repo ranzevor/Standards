@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from tools.verify_release_bundle import checked_path, is_digest, valid_release_version
 
 DECISIONS = ('not-decided', 'adopted', 'rejected', 'withdrawn')
+GOVERNANCE_DECISIONS = {'not-decided': 'not-decided', 'adopted': 'approved',
+                        'rejected': 'rejected', 'withdrawn': 'withdrawn'}
 
 
 class RecordError(ValueError):
@@ -96,8 +98,33 @@ class Selection:
         if key in self.links:
             raise RecordError('duplicate dependency binding')
         self.links[key] = {'kind': kind, 'trigger': trigger, 'condition': condition}
+        if key[0] == key[1]:
+            self.gaps.append({'code': 'self-dependency', 'id': key[0], 'interface': key[2]})
         if key[0] not in self.clauses:
             self.gaps.append({'code': 'missing-consumer', 'id': key[0], 'provider': key[1]})
+
+
+def _decision(record, result, decision, governance=False):
+    """Compare recorded states and attribution without exporting personal details."""
+    if type(decision) is not dict:
+        raise RecordError('missing adoption decision state')
+    if 'example_only' in record and type(record['example_only']) is not bool:
+        raise RecordError('expected boolean example_only')
+    if governance:
+        state = _choice(decision.get('state'), GOVERNANCE_DECISIONS.values(), 'governance decision')
+        if state != GOVERNANCE_DECISIONS[result.decision]:
+            result.gaps.append({'code': 'decision-conflict', 'field': 'adoption.decision.state',
+                                'recorded': state, 'expected': GOVERNANCE_DECISIONS[result.decision]})
+    else:
+        state = result.decision = _choice(decision.get('status'), DECISIONS, 'adoption decision')
+    if record.get('example_only') and (result.decision != 'not-decided' or state != 'not-decided'):
+        result.gaps.append({'code': 'decision-conflict', 'field': 'example_only'})
+    fields = ('actor', 'at', 'reference' if governance else 'authority_reference')
+    if state == 'not-decided':
+        if any(k in decision if governance else decision.get(k) is not None for k in fields):
+            result.gaps.append({'code': 'decision-conflict', 'field': 'attribution'})
+    elif not all(type(decision.get(k)) is str and decision[k].strip() for k in fields):
+        result.gaps.append({'code': 'missing-decision-attribution'})
 
 
 def _governance(record, result):
@@ -105,10 +132,14 @@ def _governance(record, result):
     if type(adoption) is not dict:
         raise RecordError('missing governance adoption')
     result.decision = _choice(adoption.get('state'), DECISIONS, 'adoption state')
+    _decision(record, result, adoption.get('decision'), governance=True)
     for doc in _rows(adoption, 'selections'):
         sid = result.document(doc, 'document_id')
         for clause in _rows(doc, 'clauses'):
-            result.select(sid, clause.get('id'), clause.get('applicability'))
+            checks = any(type(clause.get(field)) is list and
+                         any(type(value) is str and value.strip() for value in clause[field])
+                         for field in ('acceptance_ids', 'manual_criteria'))
+            result.select(sid, clause.get('id'), clause.get('applicability'), checks)
     for item in _rows(adoption, 'dependency_bindings'):
         trigger = _choice(item.get('applicability'), ('applies', 'not-triggered', 'undetermined'), 'trigger')
         result.link(edge_key(item), 'binding', trigger, _text(item.get('condition'), 'condition'))
@@ -135,10 +166,7 @@ def _contract(record, result):
             defined = all(type(row.get(k)) is str and row[k].strip() for k in ('check', 'expected'))
         result.select(row.get('document_id', default_id), row.get('clause_id'), status, defined)
     if schema == '1.0':
-        decision = record.get('decision')
-        if type(decision) is not dict:
-            raise RecordError('missing adoption decision state')
-        result.decision = _choice(decision.get('status'), DECISIONS, 'adoption decision')
+        _decision(record, result, record.get('decision'))
         seen = set()
         for item in _rows(record, 'dependencies'):
             kind = _choice(item.get('kind'), ('required-consumption', 'technical-reference'), 'dependency kind')

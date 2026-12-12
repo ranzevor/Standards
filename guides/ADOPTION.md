@@ -28,7 +28,7 @@ python -X utf8 -B tools/analyze_adoption.py --record examples/project-governance
 | 输入 | 读取的项目事实 |
 | --- | --- |
 | [采用合同示例](../examples/adoption-contracts/README.md)的 `schema_version: "1.0"` | 决定状态、文档选择、条款适用性、检查命令与期望是否填写、必要消费和技术参考 |
-| [治理项目记录](../examples/project-governance/project-record.json)的 `standards-governance-project/1` | `adoption.selections` 与 `dependency_bindings` 中的条款、接口、条件和触发判断 |
+| [治理项目记录](../examples/project-governance/project-record.json)的 `standards-governance-project/1` | 采用与决定状态、条款选择、检查或人工判据是否填写、`dependency_bindings` 中的接口、条件和触发判断 |
 | 旧记录 `"1"` 或 [`"2"`](../examples/adoption.json) | 单文档或多文档选择、要求和检查定义，`unknown` 保留为待判断 |
 | 简明清单 `{"documents":[{"id":"STD-L4-CLI-SDK-001","version":"0.1.0","clauses":["M09"]}]}` | 文档与局部条款 ID。未提供的路径、摘要及适用性留待核对 |
 
@@ -37,6 +37,8 @@ python -X utf8 -B tools/analyze_adoption.py --record examples/project-governance
 `dependencies` 中的 `from` 消费 `to` 提供的接口。`depth` 是从任一选定条款或任务候选到该接口的最短层数。`required` 表示接口的必要性，是否触发看 `trigger`。触发的必要消费（`applies`）要求提供方适用。明确不触发（`not-triggered`）和纯技术参考（`reference`）停止向下展开。条件未确定（`undetermined`）时展示可能的下游依赖，先核对已选使用方的条件。治理记录需逐项匹配登记接口和条件。普通合同可声明项目自己的必要接口。适用的模型研究条款还需绑定 L0 术语定义。
 
 例如，交易账示例明确消费 3 项项目接口。`COM-Q03` 到 `BE-018` 的登记条件还未确定，结果保留 `BE-018` 到数据库 `§04` 的第二层关系。先核对第一层触发事实，再决定是否需要选择提供方。
+
+`record.decision` 反映输入的决定状态。若示例声明实际决定，或治理记录的 `adoption.state` 为 `adopted` 而 `adoption.decision.state` 未批准，`gaps` 会列出 `decision-conflict`。采用合同中同一条款指向自身会产生 `self-dependency`，不同条款之间的双向技术参考仍然允许。
 
 `gaps` 列出缺失或冲突，如 `missing-provider`、`document-drift`、`required-cycle`。`review` 列出待核事项，如 `review-condition`、`incomplete-pin` 和[升级影响](MIGRATION.md)。正常分析返回 0。使用 `--strict` 需要项目记录，存在缺口或待核事项时返回 1，并保留完整结果。无效输入、读取或完整性错误返回 2。分析覆盖上表字段，完整记录仍按第 4 节和[治理检查](../checks/project_governance.py)核验。退出码不代表项目决定或实施验收结果。
 
