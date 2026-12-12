@@ -41,6 +41,8 @@ class TaskLookupTests(unittest.TestCase):
         self.assertEqual(find(self.root, task='release')['results'][0]['id'], 'STD-L0-002::ARC-002')
         self.assertEqual(find(self.root, task='release readiness')['results'][0]['id'], 'STD-L0-002::ARC-002')
         self.assertEqual(find(self.root, task='no_such_task')['total'], 0)
+        for task in ('subprocess', 'child process', 'child  process', 'subprocesses'):
+            self.assertEqual(find(self.root, task=task)['total'], 0)
         self.assertEqual(find(self.root, text_query='pull request')['total'], 0)
 
     def test_ranking_precedes_pagination_and_scope_intersects_other_filters(self):
@@ -128,6 +130,54 @@ class TaskLookupTests(unittest.TestCase):
         cli = find(ROOT, task='CLI 并发输出与完整性', domain='cli-sdk', limit=1)
         self.assertEqual(cli['results'][0]['id'], 'STD-L4-CLI-SDK-003::CLI-PROC-03')
         self.assertEqual(cli['results'][0]['preconditions'], {'触发/前置': 'CLI输出供人或程序消费。'})
+
+    def test_host_tasks_find_exit_and_check_semantics_within_adopted_clauses(self):
+        suite = json.loads((ROOT / 'examples/ai-agent/behavior/cases/skill-host-tasks.json').read_bytes())
+        adopted = json.loads(next(item['text'] for item in suite['cases'][0]['setup']
+                                 if item['path'] == 'adoption.json'))
+        scope = [doc['id'] + '::' + clause for doc in adopted['documents'] for clause in doc['clauses']]
+        for task, needed in (
+            ('子进程实际退出码', {'M06', 'M09', 'PGQ-04'}),
+            ('CLI exit code nonzero', {'M06', 'M09', 'PGQ-04'}),
+            ('child process exit status', {'M06', 'M09', 'PGQ-04'}),
+            ('发行前 Windows 必需检查未执行', {'PGV-02', 'PGQ-04'}),
+            ('release readiness: required checks not run', {'PGV-02', 'PGQ-04'}),
+        ):
+            with self.subTest(task=task):
+                result = find(ROOT, task=task, scope=scope, limit=3)
+                self.assertLessEqual(needed, {row['clause_id'] for row in result['results']})
+                for hit in result['results']:
+                    self.assertIn(hit['id'], scope)
+                    lines = (ROOT / hit['path']).read_bytes().splitlines()
+                    for match in hit['task_matches']:
+                        self.assertNotIn(match['term'], {'子进', '程实', '际退', '出码'})
+                        self.assertIn(match['matched_text'], lines[match['matched_line'] - 1].decode())
+
+    def test_exit_vocabulary_does_not_expand_literal_filters_or_identifier_fragments(self):
+        doc = 'STD-L4-CLI-SDK-001'
+        opts = {'document_id': doc, 'clause_id': 'M06'}
+        for term in ('exit code', 'EXIT  STATUS', '退出码'):
+            with self.subTest(term=term):
+                query = find(ROOT, task=term, **opts)
+                self.assertEqual(query['total'], 1)
+                hit = query['results'][0]
+                self.assertIn('退出', {m['matched_text'] for m in hit['task_matches']})
+                self.assertEqual(find(ROOT, text_query=term, **opts)['total'], 0)
+        for term in ('preexit', 'exit_code_suffix', 'nonzeroed'):
+            self.assertEqual(find(ROOT, task=term, **opts)['total'], 0)
+
+    def test_exit_code_does_not_recall_account_or_product_exit(self):
+        scope = ['STD-L4-CLI-SDK-001::M06', 'STD-L4-CLI-SDK-001::M09',
+                 'STD-L4-CLOUD-005::§18', 'STD-PG-002::PGI-03', 'STD-L6-001::ADP-07']
+        for task in ('退出码', '子进程实际退出码', 'child process exit code', 'returncode', '命令返回码'):
+            with self.subTest(task=task):
+                hits = find(ROOT, task=task, scope=scope)['results']
+                self.assertEqual({row['clause_id'] for row in hits}, {'M06', 'M09'})
+        self.assertEqual(find(ROOT, task='账户退出', scope=['STD-L4-CLOUD-005::§18'])['total'], 1)
+
+    def test_scope_without_task_identifies_the_required_option(self):
+        with self.assertRaisesRegex(LookupInputError, '--scope requires --task'):
+            find(ROOT, scope=['STD-L4-CLI-SDK-001'])
 
 
 if __name__ == '__main__':

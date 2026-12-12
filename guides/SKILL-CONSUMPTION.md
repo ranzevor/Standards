@@ -35,6 +35,16 @@ python -X utf8 -B scripts/lookup.py --task "PR 合并条件与发行准备" --sc
 - `task_matches` 列出检索词、实际命中文字和文件行号。`matched_excerpt` 展示主要命中附近的原文。与 `--text-query` 组合时，`matched_line` 和 `matched_excerpt` 仍对应第一个字面条件。
 - `preconditions` 保留条款中明确标注适用、前置、前提或触发的字段名和内容，包括 `触发/前置`、`主体、前置与输入` 等复合字段。未列出此项时仍需阅读原文。结合 `normative_start_line` 到 `normative_end_line` 的完整原文判断项目是否适用。
 
+### 审查子进程的退出码
+
+例如，项目已选择 CLI 基线的 M06、M09 和质量门禁的 PGQ-04。按实际采用记录逐项限定检索范围。
+
+```sh
+python -X utf8 -B scripts/lookup.py --task "子进程实际退出码" --scope STD-L4-CLI-SDK-001::M06 --scope STD-L4-CLI-SDK-001::M09 --scope STD-PG-011::PGQ-04
+```
+
+`--scope` 需要同时给出 `--task`。M06 说明成功与错误的区分，M09 涉及子进程退出传播，PGQ-04 要求结合实际结果判断是否通过。也可用 `child process exit status` 查找相关候选。检索会识别 `退出码`、`返回码`、`exit code` 等表达，在命令行或子进程文档中还会查找标题里的退出语义。需要核对原文字面用词时改用 `--text-query`。
+
 ## 查询依赖和使用方
 
 ```sh
