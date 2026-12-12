@@ -67,7 +67,13 @@ Source 登记与索引检查、Source 合同检查以及两种包内的条款查
 [平台工作流](../.github/workflows/platform.yml)可由维护者手动触发，首次使用说明、检索入口或对应回归发生变化的 PR 也会触发；分别使用
 `ubuntu-latest` 和 `windows-latest`。它固定 Actions 提交、只申请 `contents: read`，
 检出不保留凭据，不执行发布或个人安装。工作流在准确候选提交上运行源检查、跨平台
-回归和两个独立消费者，并保留分平台证据。Windows 原生执行公开 PowerShell 示例的成功、下载失败、摘要错误、解压失败、校验失败和查询失败场景，同时检查原工作目录与错误偏好恢复。网络传输使用合成下载输入；实际 PowerShell、ZIP 解压和 Python 退出码均由原生命令处理。
+回归和两个独立消费者，并保留分平台证据。
+
+Windows 作业使用 `python -m unittest discover -s tests -v` 运行完整测试集，覆盖项目采用、
+治理记录、Git 状态转换和本地钩子。Linux 的完整回归在质量工作流的 `contracts` 作业中
+执行，平台作业另跑跨平台消费用例。各平台按实际环境列出跳过项。
+
+Windows 原生执行公开 PowerShell 示例的成功、下载失败、摘要错误、解压失败、校验失败和查询失败场景，同时检查原工作目录与错误偏好恢复。网络传输使用合成下载输入；实际 PowerShell、ZIP 解压和 Python 退出码均由原生命令处理。
 
 仓库质量与发行工作流使用 GitHub 托管的 Ubuntu Runner。此平台工作流使用
 GitHub 托管的 Ubuntu 和 Windows Runner。维护者确认对应
