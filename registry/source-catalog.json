@@ -157,7 +157,7 @@
     },
     {
       "path": "sources/project-governance/documentation-rights.json",
-      "sha256": "1df16bb600117a7a356c23123a6bfb0e3a2fdb19cc09219fabaf546680097646",
+      "sha256": "a097ed798087b14635dc4cb28350d03c0e2a98f792fd0d1b183cc24b622c42e1",
       "bytes": 20260,
       "kind": "source-claims-and-interfaces",
       "license_status": "CC-BY-4.0-project-authored-metadata; third-party-material-excluded",
@@ -12508,7 +12508,7 @@
         {
           "label": "有限来源命题与已读范围",
           "path": "sources/project-governance/documentation-rights.json",
-          "sha256": "1df16bb600117a7a356c23123a6bfb0e3a2fdb19cc09219fabaf546680097646",
+          "sha256": "a097ed798087b14635dc4cb28350d03c0e2a98f792fd0d1b183cc24b622c42e1",
           "relationship": "local-source-interface"
         },
         {
@@ -12526,7 +12526,7 @@
         {
           "label": "有限来源命题与已读范围",
           "path": "sources/project-governance/documentation-rights.json",
-          "sha256": "1df16bb600117a7a356c23123a6bfb0e3a2fdb19cc09219fabaf546680097646",
+          "sha256": "a097ed798087b14635dc4cb28350d03c0e2a98f792fd0d1b183cc24b622c42e1",
           "relationship": "local-source-interface"
         }
       ]
@@ -12595,7 +12595,7 @@
         {
           "label": "有限来源命题与已读范围",
           "path": "sources/project-governance/documentation-rights.json",
-          "sha256": "1df16bb600117a7a356c23123a6bfb0e3a2fdb19cc09219fabaf546680097646",
+          "sha256": "a097ed798087b14635dc4cb28350d03c0e2a98f792fd0d1b183cc24b622c42e1",
           "relationship": "local-source-interface"
         }
       ]
