@@ -446,7 +446,7 @@ class ComparisonTests(unittest.TestCase):
                                  'INVALID_QUERY')
         missing_task = self.invoke('--scope', 'STD-L0-004', expected=2)
         self.assertEqual(missing_task['code'], 'INVALID_QUERY')
-        self.assertIn('--scope requires --task', missing_task['message'])
+        self.assertEqual(missing_task['message'], '--scope requires --task')
         for value in ([], 'STD-L0-004', [False]):
             with self.subTest(value=value), self.assertRaises(LookupInputError):
                 analyze(ROOT, tasks=['PR'], scope=value)

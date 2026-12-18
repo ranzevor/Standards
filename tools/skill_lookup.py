@@ -33,12 +33,12 @@ class LookupSourceMissing(ValueError):
     """A required released file is missing."""
 
 
-def task_scope(scope, has_task):
+def task_scope(scope, has_task, *, missing_task_hint=''):
     """Normalize exact task scope IDs before reading the catalogue."""
     if scope is None:
         return frozenset()
     if not has_task:
-        raise LookupInputError('--scope requires --task. Use --document-id and --clause-id for an exact lookup')
+        raise LookupInputError('--scope requires --task' + missing_task_hint)
     if (type(scope) not in (list, tuple) or not scope
             or any(type(v) is not str or not v.strip() or len(v) > 256 for v in scope)):
         raise LookupInputError('--scope needs a list of document or DOCUMENT::CLAUSE IDs')
@@ -344,7 +344,8 @@ def find(root: Path,query=None,document_id=None,clause_id=None,domain=None,limit
         depth = _depth(depth)
     elif depth is not None:
         raise LookupInputError('depth requires dependencies or dependents')
-    allowed = task_scope(scope, bool(task))
+    allowed = task_scope(scope, bool(task), missing_task_hint=
+                         '. Use --document-id and --clause-id for an exact lookup')
     task_terms = _task_terms(task) if task else None
     catalog = Catalog(root)
     release_version, docs = catalog.version, catalog.documents
