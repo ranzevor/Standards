@@ -67,7 +67,7 @@ Results identify matching source lines and the conditions for each dependency. S
 
 ### Apply Standards to a project
 
-From `source/`, run `python -X utf8 -B tools/analyze_adoption.py --project ../my-project --task "child process exit code"` with the path to your project root. The command suggests standards for your stack and task, reads an existing `adoption.json` and lists missing interfaces and unresolved conditions. See the [project adoption guide](guides/ADOPTION.md).
+From `source/`, run `python -X utf8 -B tools/analyze_adoption.py --project ../my-project --task "child process exit code"` with the path to your project root. The command suggests standards for your stack and task, reads an existing `adoption.json` and lists missing interfaces and unresolved conditions. See the [project adoption guide](guides/ADOPTION.md). Repeat `--scope DOCUMENT` or `--scope DOCUMENT::CLAUSE` to narrow task candidates while keeping analysis of the full adoption record.
 
 1. **Find the task.** Choose a domain below or the [project governance framework][governance]; read its applicability and exclusions first.
 2. **Fix the requirements.** Record document ID, exact version, content digest and clause IDs; use the [adoption interface][adoption] to identify project inputs, responsible actors, criteria and reasons for non-applicability.

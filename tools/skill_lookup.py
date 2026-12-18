@@ -33,6 +33,36 @@ class LookupSourceMissing(ValueError):
     """A required released file is missing."""
 
 
+def task_scope(scope, has_task):
+    """Normalize exact task scope IDs before reading the catalogue."""
+    if scope is None:
+        return frozenset()
+    if not has_task:
+        raise LookupInputError('--scope requires --task. Use --document-id and --clause-id for an exact lookup')
+    if (type(scope) not in (list, tuple) or not scope
+            or any(type(v) is not str or not v.strip() or len(v) > 256 for v in scope)):
+        raise LookupInputError('--scope needs a list of document or DOCUMENT::CLAUSE IDs')
+    return frozenset(scope)
+
+
+def scope_documents(scope, document_ids):
+    """Read the document portion of each scope ID and resolve exact documents."""
+    scoped_docs = {ident.split('::', 1)[0] for ident in scope}
+    if not scoped_docs <= set(document_ids):
+        raise LookupInputError('unknown document ID in scope')
+    return scoped_docs
+
+
+def check_scope_clauses(scope, clause_ids):
+    """Resolve qualified scope IDs against the available clauses."""
+    if {ident for ident in scope if '::' in ident} - set(clause_ids):
+        raise LookupInputError('unknown exact clause ID in scope')
+
+
+def in_task_scope(scope, row):
+    return not scope or row['id'] in scope or row['document_id'] in scope
+
+
 def _casefold_match(text: str, needle: str):
     """Return original character bounds for a Unicode casefolded substring match."""
     folded_parts = []
@@ -314,11 +344,7 @@ def find(root: Path,query=None,document_id=None,clause_id=None,domain=None,limit
         depth = _depth(depth)
     elif depth is not None:
         raise LookupInputError('depth requires dependencies or dependents')
-    if scope is not None and not task:
-        raise LookupInputError('--scope requires --task. Use --document-id and --clause-id for an exact lookup')
-    if scope is not None and (type(scope) not in (list, tuple) or not scope
-                              or any(type(v) is not str or not v.strip() or len(v)>256 for v in scope)):
-        raise LookupInputError('--scope needs a list of document or DOCUMENT::CLAUSE IDs')
+    allowed = task_scope(scope, bool(task))
     task_terms = _task_terms(task) if task else None
     catalog = Catalog(root)
     release_version, docs = catalog.version, catalog.documents
@@ -349,16 +375,13 @@ def find(root: Path,query=None,document_id=None,clause_id=None,domain=None,limit
         matching.append(document_result(doc, prefix))
     if clause_id or text_needles or graph or task:
         selected={doc['document_id']:doc for doc in matching}
-        allowed = set(scope or ())
         if allowed:
-            scoped_docs = {ident.split('::', 1)[0] for ident in allowed}
-            if not scoped_docs <= {doc['id'] for doc in docs}:
-                raise LookupInputError('unknown document ID in scope')
+            scoped_docs = scope_documents(allowed, (doc['id'] for doc in docs))
             selected = {key: doc for key, doc in selected.items() if key in scoped_docs}
         # Check every indexed clause for the selected documents before filtering.
         clauses=catalog.clauses(set(selected))
-        if allowed and not allowed <= ({doc['id'] for doc in docs} | {row['id'] for row in clauses}):
-            raise LookupInputError('unknown exact clause ID in scope')
+        if allowed:
+            check_scope_clauses(allowed, (row['id'] for row in clauses))
         if graph:
             edges = catalog.dependencies(clauses)
             rows = list(_dependency_results(dependencies or dependents, dependents is not None,
@@ -369,7 +392,7 @@ def find(root: Path,query=None,document_id=None,clause_id=None,domain=None,limit
             if clause_id and row['clause_id'].casefold()!=clause_id.casefold():continue
             doc=selected.get(row['document_id'])
             if doc is None:continue
-            if allowed and row['id'] not in allowed and row['document_id'] not in allowed:continue
+            if not in_task_scope(allowed, row):continue
             lines=catalog.lines(row['path'])
             normative_start,normative_end=row['normative_start_line'],row['normative_end_line']
             if task:

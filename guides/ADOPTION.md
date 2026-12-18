@@ -22,6 +22,13 @@ python -X utf8 -B tools/analyze_adoption.py --record examples/project-governance
 
 - `--stack` 补充实际使用的技术栈，可重复。支持 `c-cpp`、`dotnet`、`godot`、`go`、`jvm`、`javascript`、`python`、`rust`、`sql`、`shell`。例如根目录有 `pyproject.toml` 时，`recommendations.technologies` 推荐 `STD-L5-007`，`signals` 标出文件名或显式输入。多模块项目可分别指定子项目目录。工具不递归扫描，也不从语言推断业务。
 - `--task` 描述一项真实需求，可重复。`recommendations.tasks` 按[任务检索](SKILL-CONSUMPTION.md)排序，每项默认返回 5 个候选，`--limit` 可设为 1 到 100。查子进程实际退出码时，可从 `STD-L4-CLI-SDK-001::M09` 的命中行核对。候选不会自动加入已选条款。
+- `--scope ID` 限定任务候选范围，需要同时使用 `--task`。ID 可以是文档 ID 或 `文档ID::条款ID`，重复传入取并集，作用于本次所有任务。省略时检索完整目录。筛选仅改变任务候选及从候选出发的依赖提示；已有采用记录的条款、依赖与升级影响仍按完整记录分析。
+
+例如，将子进程与标准流任务限定到 CLI 基线文档和一条标准流条款：
+
+```sh
+python -X utf8 -B tools/analyze_adoption.py --task "子进程实际退出码与标准流" --scope STD-L4-CLI-SDK-001 --scope STD-L4-CLI-SDK-003::CLI-PROC-03
+```
 
 ### 复用已有记录
 

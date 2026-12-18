@@ -37,7 +37,7 @@ python -X utf8 -B scripts/lookup.py --dependents STD-PG-011::PGQ-04 --depth 2
 python -X utf8 -B references/tools/analyze_adoption.py --record references/examples/adoption-contracts/commerce-ledger.json
 ```
 
-用 `analyze_adoption.py --project 项目根目录` 读取技术栈标志和已有 `adoption.json`，也可用 `--record` 指定记录。结合 `--task` 查候选，按 `gaps` 核对缺口、按 `review` 判断触发条件。分析结果的文档路径相对于 `references/`，不会改写项目选择。比较旧版时见[项目采用分析](references/guides/ADOPTION.md)。
+用 `analyze_adoption.py --project 项目根目录` 读取技术栈标志和已有 `adoption.json`，也可用 `--record` 指定记录。结合 `--task` 查候选，可重复传入 `--scope 文档ID` 或 `--scope 文档ID::条款ID` 限定任务检索范围。按 `gaps` 核对缺口、按 `review` 判断触发条件。分析结果的文档路径相对于 `references/`，不会改写项目选择。比较旧版时见[项目采用分析](references/guides/ADOPTION.md)。
 
 不知道条款 ID 时，用 `--task` 按任务词项和常用别名查找候选。`--scope` 只与 `--task` 配合使用，每次指定一个文档或完整条款 ID。已知编号时用 `--document-id` 和 `--clause-id` 精确查找。读取命中处的原文，再核对适用条件。
 
