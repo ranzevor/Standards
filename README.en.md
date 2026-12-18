@@ -67,7 +67,18 @@ Results identify matching source lines and the conditions for each dependency. S
 
 ### Apply Standards to a project
 
-From `source/`, run `python -X utf8 -B tools/analyze_adoption.py --project ../my-project --task "child process exit code"` with the path to your project root. The command suggests standards for your stack and task, reads an existing `adoption.json` and lists missing interfaces and unresolved conditions. See the [project adoption guide](guides/ADOPTION.md). Repeat `--scope DOCUMENT` or `--scope DOCUMENT::CLAUSE` to narrow task candidates while keeping analysis of the full adoption record.
+Replace `../my-project` in the examples with your project root. The analyzer suggests clauses for your stack and task, reads an existing `adoption.json`, and lists missing interfaces and unresolved conditions.
+
+**v0.4.0 Source bundle.** From the extracted `source/` directory, look up scoped task candidates and analyze the project separately:
+
+- Look up scoped task candidates: `python -X utf8 -B tools/skill_lookup.py --task "child process exit code" --scope STD-L4-CLI-SDK-001`
+- Analyze the project: `python -X utf8 -B tools/analyze_adoption.py --project ../my-project --task "child process exit code"`
+
+**Source with analyzer scope support.** From a repository checkout or the corresponding bundle's `source/` directory, use the combined command if `python -X utf8 -B tools/analyze_adoption.py --help` lists `--scope`:
+
+`python -X utf8 -B tools/analyze_adoption.py --project ../my-project --task "child process exit code" --scope STD-L4-CLI-SDK-001`
+
+Repeat `--scope DOCUMENT` or `--scope DOCUMENT::CLAUSE` to narrow task candidates while keeping analysis of the full adoption record. See the [project adoption guide](guides/ADOPTION.md).
 
 1. **Find the task.** Choose a domain below or the [project governance framework][governance]; read its applicability and exclusions first.
 2. **Fix the requirements.** Record document ID, exact version, content digest and clause IDs; use the [adoption interface][adoption] to identify project inputs, responsible actors, criteria and reasons for non-applicability.

@@ -176,8 +176,10 @@ class TaskLookupTests(unittest.TestCase):
         self.assertEqual(find(ROOT, task='账户退出', scope=['STD-L4-CLOUD-005::§18'])['total'], 1)
 
     def test_scope_without_task_identifies_the_required_option(self):
-        with self.assertRaisesRegex(LookupInputError, '--scope requires --task'):
+        with self.assertRaises(LookupInputError) as error:
             find(ROOT, scope=['STD-L4-CLI-SDK-001'])
+        self.assertEqual(str(error.exception),
+                         '--scope requires --task. Use --document-id and --clause-id for an exact lookup')
 
 
 if __name__ == '__main__':

@@ -67,7 +67,18 @@ python -X utf8 -B tools/skill_lookup.py --dependencies STD-PG-015::PGV-02
 
 ### 将规范用于项目
 
-在 `source/` 中运行 `python -X utf8 -B tools/analyze_adoption.py --project ../my-project --task "子进程实际退出码"`，把路径换成项目根目录。命令根据技术栈和任务推荐条款，并读取已有的 `adoption.json`，列出缺少的接口和待判断的条件。详见[项目采用分析](guides/ADOPTION.md)。可重复传入 `--scope 文档ID` 或 `--scope 文档ID::条款ID` 缩小任务候选范围，已有采用记录仍完整分析。
+把下列命令中的 `../my-project` 换成项目根目录。分析工具按技术栈和任务推荐条款，并读取已有的 `adoption.json`，列出缺少的接口和待判断的条件。
+
+**v0.4.0 Source 包。** 在解压后的 `source/` 中，分别检索指定范围的条款和分析项目：
+
+- 检索范围内的条款: `python -X utf8 -B tools/skill_lookup.py --task "子进程实际退出码" --scope STD-L4-CLI-SDK-001`
+- 分析项目: `python -X utf8 -B tools/analyze_adoption.py --project ../my-project --task "子进程实际退出码"`
+
+**支持分析器范围参数的源码。** 在仓库根目录或相应 Source 包的 `source/` 中，若 `python -X utf8 -B tools/analyze_adoption.py --help` 列出 `--scope`，可合并为一条命令：
+
+`python -X utf8 -B tools/analyze_adoption.py --project ../my-project --task "子进程实际退出码" --scope STD-L4-CLI-SDK-001`
+
+可重复传入 `--scope 文档ID` 或 `--scope 文档ID::条款ID` 缩小任务候选范围，已有采用记录仍完整分析。详见[项目采用分析](guides/ADOPTION.md)。
 
 1. **找到任务。** 从下方领域或[项目治理总则][governance]选择相关内容，先读适用与不适用范围。
 2. **固定要求。** 记录文档ID、准确版本、内容摘要与条款ID；按[采用接口][adoption]说明项目输入、责任人、判据和不适用理由。
