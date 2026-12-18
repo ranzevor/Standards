@@ -1,7 +1,7 @@
 ![Ranzevor Standards: engineering and organizational standards, with interconnected document and collaboration modules](assets/cover.png)
 
 [![Documents: 162 adopted](https://img.shields.io/badge/Documents-162%20adopted-brightgreen)](#status)
-[![Version: 0.4.0](https://img.shields.io/badge/Version-0.4.0-blue)](releases/v0.4.0.md)
+[![Version: 0.4.1](https://img.shields.io/badge/Version-0.4.1-blue)](releases/v0.4.1.md)
 [![Docs & data: CC BY 4.0](https://img.shields.io/badge/Docs%20%26%20data-CC%20BY%204.0-blue)](LICENSE)
 [![Software: Apache-2.0](https://img.shields.io/badge/Software-Apache--2.0-blue)](LICENSE)
 [![Python: 3.12](https://img.shields.io/badge/Python-3.12-3776AB)](guides/COMPATIBILITY.md)
@@ -23,7 +23,7 @@ Project governance covers repositories and maintenance. L0–L3 organize archite
 <a id="status"></a>
 ## Current version
 
-**The distribution version is 0.4.0, with all 162 current normative documents adopted.** Exact document versions and digests are recorded individually in the registry. Use the [catalog][catalog] to find document identities and domains, the [adoption interface][adoption] to select applicable clauses, and the [project adoption template][adoptions] to record project choices. Formal release records are available through [GitHub Releases](https://github.com/ranzevor/Standards/releases).
+**The distribution version is 0.4.1, with all 162 current normative documents adopted.** Exact document versions and digests are recorded individually in the registry. Use the [catalog][catalog] to find document identities and domains, the [adoption interface][adoption] to select applicable clauses, and the [project adoption template][adoptions] to record project choices. Formal release records are available through [GitHub Releases](https://github.com/ranzevor/Standards/releases).
 
 <a id="quick-start"></a>
 ## How to use Standards
@@ -44,9 +44,9 @@ See the [installation guide](guides/SKILL-INSTALLATION.md) for the workflow and 
 
 ### Start from the official release
 
-1. Download [`Standards-v0.4.0-source.zip`](https://github.com/ranzevor/Standards/releases/download/v0.4.0/Standards-v0.4.0-source.zip) and [`SHA256SUMS.txt`](https://github.com/ranzevor/Standards/releases/download/v0.4.0/SHA256SUMS.txt) from [Standards v0.4.0](https://github.com/ranzevor/Standards/releases/tag/v0.4.0).
+1. Download [`Standards-v0.4.1-source.zip`](https://github.com/ranzevor/Standards/releases/download/v0.4.1/Standards-v0.4.1-source.zip) and [`SHA256SUMS.txt`](https://github.com/ranzevor/Standards/releases/download/v0.4.1/SHA256SUMS.txt) from [Standards v0.4.1](https://github.com/ranzevor/Standards/releases/tag/v0.4.1).
 2. Verify the archive against its SHA-256 entry and extract it. The [offline guide](guides/OFFLINE.md#从公开发行入口首次使用) provides complete PowerShell and Ubuntu commands in Chinese.
-3. In the extracted `Standards-v0.4.0/` directory, verify the bundle and run a minimal lookup from the source directory:
+3. In the extracted `Standards-v0.4.1/` directory, verify the bundle and run a minimal lookup from the source directory:
 
 ```sh
 python -X utf8 -B verify.py
@@ -69,16 +69,16 @@ Results identify matching source lines and the conditions for each dependency. S
 
 Replace `../my-project` in the examples with your project root. The analyzer suggests clauses for your stack and task, reads an existing `adoption.json`, and lists missing interfaces and unresolved conditions.
 
-**v0.4.0 Source bundle.** From the extracted `source/` directory, look up scoped task candidates and analyze the project separately:
-
-- Look up scoped task candidates: `python -X utf8 -B tools/skill_lookup.py --task "child process exit code" --scope STD-L4-CLI-SDK-001`
-- Analyze the project: `python -X utf8 -B tools/analyze_adoption.py --project ../my-project --task "child process exit code"`
-
-**Source with analyzer scope support.** From a repository checkout or the corresponding bundle's `source/` directory, use the combined command if `python -X utf8 -B tools/analyze_adoption.py --help` lists `--scope`:
+**v0.4.1 Source bundle.** Run the combined command from the extracted `source/` directory or a checkout that includes this version:
 
 `python -X utf8 -B tools/analyze_adoption.py --project ../my-project --task "child process exit code" --scope STD-L4-CLI-SDK-001`
 
 Repeat `--scope DOCUMENT` or `--scope DOCUMENT::CLAUSE` to narrow task candidates while keeping analysis of the full adoption record. See the [project adoption guide](guides/ADOPTION.md).
+
+**Compatibility with v0.4.0.** From the extracted `source/` directory, look up scoped task candidates and analyze the project separately:
+
+- Look up scoped task candidates: `python -X utf8 -B tools/skill_lookup.py --task "child process exit code" --scope STD-L4-CLI-SDK-001`
+- Analyze the project: `python -X utf8 -B tools/analyze_adoption.py --project ../my-project --task "child process exit code"`
 
 1. **Find the task.** Choose a domain below or the [project governance framework][governance]; read its applicability and exclusions first.
 2. **Fix the requirements.** Record document ID, exact version, content digest and clause IDs; use the [adoption interface][adoption] to identify project inputs, responsible actors, criteria and reasons for non-applicability.
