@@ -67,7 +67,7 @@ python -X utf8 -B scripts/lookup.py --dependencies STD-PG-009 --depth all
 
 ## 对照项目已有选择
 
-在 Skill 根目录运行 `python -X utf8 -B references/tools/analyze_adoption.py --project ../my-project --task "子进程实际退出码"`，将项目路径换成实际目录。根目录没有 `adoption.json` 时，可用 `--record` 指明记录。`recommendations` 展示技术文档与任务候选，`gaps` 列出记录缺口，`review` 列出需要结合项目事实判断的事项。文档路径相对于 `references/`。比较旧版、解释结果和退出码见[项目采用分析](ADOPTION.md)。
+在 Skill 根目录运行 `python -X utf8 -B references/tools/analyze_adoption.py --project ../my-project --task "子进程实际退出码"`，将项目路径换成实际目录。根目录没有 `adoption.json` 时，可用 `--record` 指明记录。`recommendations` 展示技术文档与任务候选。与 `--task` 一起传入可重复的 `--scope ID` 可限定任务候选，采用记录仍按完整范围分析。`gaps` 列出记录缺口，`review` 列出需要结合项目事实判断的事项。文档路径相对于 `references/`。比较旧版、解释结果和退出码见[项目采用分析](ADOPTION.md)。
 
 ## 连续读取检索结果
 

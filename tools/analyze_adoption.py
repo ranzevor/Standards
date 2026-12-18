@@ -13,8 +13,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tools.adoption_graph import Snapshot, analyze_selection
 from tools.adoption_records import RecordError, Selection, read_selection
-from tools.skill_lookup import (LookupInputError, _task_terms, document_result,
-                                error_detail, task_result)
+from tools.skill_lookup import (LookupInputError, _task_terms, check_scope_clauses,
+                                document_result, error_detail, in_task_scope,
+                                scope_documents, task_result, task_scope)
 from tools.verify_release_bundle import parse_json
 
 
@@ -74,7 +75,7 @@ def _facts(project, stacks):
     return signals
 
 
-def _suggest(current, selection, signals, tasks, limit):
+def _suggest(current, selection, signals, tasks, limit, scope=()):
     technology = []
     for stack, reasons in sorted(signals.items()):
         ident = STACKS[stack][0]
@@ -86,10 +87,11 @@ def _suggest(current, selection, signals, tasks, limit):
 
     searches = []
     docs = {k: document_result(doc) for k, doc in current.docs.items()}
+    scoped_clauses = [row for row in current.clauses.values() if in_task_scope(scope, row)]
     for task in tasks:
         terms = _task_terms(task)
         candidates = []
-        for row in current.clauses.values():
+        for row in scoped_clauses:
             hit = task_result(row, docs[row['document_id']], current.catalog.lines(row['path']), terms)
             if hit:
                 hit['applicability'] = selection.clauses.get(row['id'], 'not-selected')
@@ -99,7 +101,7 @@ def _suggest(current, selection, signals, tasks, limit):
     return {'technologies': technology, 'tasks': searches}
 
 
-def analyze(root=ROOT, *, project=None, record=None, stacks=(), tasks=(), baseline=None, limit=5):
+def analyze(root=ROOT, *, project=None, record=None, stacks=(), tasks=(), baseline=None, limit=5, scope=None):
     """Return recommendations and diagnostics without modifying a project or running checks."""
     if type(limit) is not int or not 1 <= limit <= 100:
         raise LookupInputError('limit must be 1..100')
@@ -107,6 +109,7 @@ def analyze(root=ROOT, *, project=None, record=None, stacks=(), tasks=(), baseli
         raise LookupInputError('expected lists of stacks and tasks')
     if any(type(t) is not str or not t.strip() or len(t) > 256 for t in tasks):
         raise LookupInputError('task must be 1..256 nonblank characters')
+    allowed = task_scope(scope, bool(tasks))
     if project is None and record is None and not tasks and not stacks:
         raise LookupInputError('supply --project, --record, --task or --stack')
     if project is not None:
@@ -119,8 +122,11 @@ def analyze(root=ROOT, *, project=None, record=None, stacks=(), tasks=(), baseli
     selection = _input(record) if record is not None else Selection()
     signals = _facts(project, stacks)
     current = Snapshot(_directory(root, 'root'))
+    if allowed:
+        scope_documents(allowed, current.docs)
+        check_scope_clauses(allowed, current.clauses)
     prior = Snapshot(_directory(baseline, 'baseline')) if baseline is not None else None
-    recommendations = _suggest(current, selection, signals, tasks, limit)
+    recommendations = _suggest(current, selection, signals, tasks, limit, allowed)
     suggestions = {c['id'] for search in recommendations['tasks'] for c in search['candidates']}
     details = analyze_selection(current, selection, suggestions, prior)
     return {'schema': 'standards-adoption-analysis/1', 'version': current.catalog.version,
@@ -139,13 +145,15 @@ def main(argv=None):
     parser.add_argument('--record', type=Path, help='Explicit adoption or governance record, overrides adoption.json')
     parser.add_argument('--stack', action='append', default=[], help='Technology (repeatable): ' + ', '.join(STACKS))
     parser.add_argument('--task', action='append', default=[], help='Project need for ranked clause candidates')
+    parser.add_argument('--scope', metavar='ID', action='append',
+                        help='With --task: restrict task candidates to DOCUMENT or DOCUMENT::CLAUSE (repeatable)')
     parser.add_argument('--limit', type=int, default=5, help='Candidates per task (1..100)')
     parser.add_argument('--baseline', type=Path, help='Previous Standards data root for record comparison')
     parser.add_argument('--strict', action='store_true', help='Exit 1 on gaps or pending review')
     args = parser.parse_args(argv)
     try:
         result = analyze(args.root, project=args.project, record=args.record, stacks=args.stack,
-                         tasks=args.task, baseline=args.baseline, limit=args.limit)
+                         tasks=args.task, baseline=args.baseline, limit=args.limit, scope=args.scope)
         if args.strict and result['record']['format'] == 'none':
             raise LookupInputError('--strict requires a project record')
     except (ValueError, OSError, RecursionError) as error:

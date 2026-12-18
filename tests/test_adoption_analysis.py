@@ -14,7 +14,7 @@ from tests.test_release_bundle import add_dependencies, bundle_parts, fixture_so
 from tools.adoption_graph import Snapshot, analyze_selection
 from tools.adoption_records import RecordError, Selection, read_selection
 from tools.analyze_adoption import STACKS, _facts, _input, _suggest, analyze
-from tools.skill_lookup import LookupInputError
+from tools.skill_lookup import LookupInputError, find
 from tools.verify_release_bundle import VerificationError, canonical, validate_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -197,6 +197,33 @@ class CorpusTests(unittest.TestCase):
         result = analyze_selection(self.current, selection, ['STD-PG-015::PGV-02'])
         self.assertFalse(result['gaps'] or result['review'])
         self.assertEqual(selection, original)
+
+    def test_explicit_scope_matches_task_lookup_and_keeps_record_analysis(self):
+        record = CONTRACTS / 'offline-cli.json'
+        task = '离线命令行 JSON 输出 无结果 退出码'
+        scope = ['STD-L4-CLI-SDK-001', 'STD-L4-CLI-SDK-003::CLI-PROC-03',
+                 'STD-L4-CLI-SDK-003::CLI-PROC-03']
+        options = dict(record=record, stacks=['python'], limit=8)
+        unrestricted = analyze(tasks=[task], **options)
+        restricted = analyze(tasks=[task], scope=scope, **options)
+        lookup = find(ROOT, task=task, scope=scope, limit=8)
+        actual = restricted['recommendations']['tasks'][0]
+        self.assertEqual(actual['total'], lookup['total'])
+        self.assertEqual([x['id'] for x in actual['candidates']],
+                         [x['id'] for x in lookup['results']])
+        self.assertEqual(actual['candidates'][0]['id'], 'STD-L4-CLI-SDK-003::CLI-PROC-03')
+        self.assertLess(actual['total'], unrestricted['recommendations']['tasks'][0]['total'])
+        self.assertEqual(restricted['recommendations']['technologies'],
+                         unrestricted['recommendations']['technologies'])
+
+        # An unrelated exact scope with no task matches must still analyze every
+        # explicitly selected clause and binding, even outside that scope.
+        only_record = analyze(**options)
+        no_matches = analyze(tasks=['qzxqzxqzx'], scope=['STD-PG-014::PGL-02'], **options)
+        self.assertEqual(no_matches['recommendations']['tasks'][0]['total'], 0)
+        self.assertTrue(only_record['dependencies'])
+        for key in ('record', 'documents', 'clauses', 'dependencies', 'gaps', 'review', 'impact'):
+            self.assertEqual(no_matches[key], only_record[key])
 
     def test_condition_is_not_inferred_from_indirect_candidates(self):
         result = analyze_selection(self.current, _input(CONTRACTS / 'commerce-ledger.json'), [])
@@ -401,6 +428,28 @@ class ComparisonTests(unittest.TestCase):
             other.write_bytes(canonical(value))
             self.assertFalse(self.invoke('--project', project, '--record', other, '--strict')['review'])
             self.assertIn('review-condition', codes(self.invoke('--record', record), 'review'))
+
+    def test_cli_repeatable_scope_and_exact_id_errors(self):
+        attrs = ('--task', '完整要求', '--task', '条款 完整要求', '--limit', '8')
+        unrestricted = self.invoke(*attrs)
+        restricted = self.invoke(*attrs, '--scope', 'STD-L0-002::ARC-002',
+                                 '--scope', 'STD-L0-004')
+        for all_rows, scoped_rows in zip(unrestricted['recommendations']['tasks'],
+                                         restricted['recommendations']['tasks'], strict=True):
+            self.assertGreater(all_rows['total'], scoped_rows['total'])
+            self.assertEqual({row['id'] for row in scoped_rows['candidates']},
+                             {'STD-L0-002::ARC-002', 'STD-L0-004::ARC-004'})
+        for ident in ('missing-document', 'STD-L0-002::', 'STD-L0-002::ARC-001',
+                      'STD-L0-002::ARC-002::extra'):
+            with self.subTest(ident=ident):
+                self.assertEqual(self.invoke(*attrs, '--scope', ident, expected=2)['code'],
+                                 'INVALID_QUERY')
+        missing_task = self.invoke('--scope', 'STD-L0-004', expected=2)
+        self.assertEqual(missing_task['code'], 'INVALID_QUERY')
+        self.assertIn('--scope requires --task', missing_task['message'])
+        for value in ([], 'STD-L0-004', [False]):
+            with self.subTest(value=value), self.assertRaises(LookupInputError):
+                analyze(ROOT, tasks=['PR'], scope=value)
 
     def test_cli_invalid_record_or_query_errors_are_distinct(self):
         with tempfile.TemporaryDirectory(dir=self.base) as t:
