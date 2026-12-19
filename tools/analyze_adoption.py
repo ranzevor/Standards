@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tools.adoption_graph import Snapshot, analyze_selection
 from tools.adoption_records import RecordError, Selection, read_selection
-from tools.skill_lookup import (LookupInputError, _task_terms, check_scope_clauses,
+from tools.skill_lookup import (LookupInputError, _desktop_task_scope, _task_terms, check_scope_clauses,
                                 document_result, error_detail, in_task_scope,
                                 scope_documents, task_result, task_scope)
 from tools.verify_release_bundle import parse_json
@@ -88,8 +88,9 @@ def _suggest(current, selection, signals, tasks, limit, scope=()):
     searches = []
     docs = {k: document_result(doc) for k, doc in current.docs.items()}
     scoped_clauses = [row for row in current.clauses.values() if in_task_scope(scope, row)]
+    desktop_scope = _desktop_task_scope(scope, current.docs.values())
     for task in tasks:
-        terms = _task_terms(task)
+        terms = _task_terms(task, desktop_scope=desktop_scope)
         candidates = []
         for row in scoped_clauses:
             hit = task_result(row, docs[row['document_id']], current.catalog.lines(row['path']), terms)

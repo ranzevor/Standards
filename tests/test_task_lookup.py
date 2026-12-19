@@ -8,6 +8,7 @@ import unittest
 
 from tests import test_skill_consumption
 from tests.test_release_bundle import fixture_source
+from tools.analyze_adoption import analyze
 from tools.skill_lookup import LookupInputError, _preconditions, find
 from tools.verify_release_bundle import VerificationError, canonical
 
@@ -174,6 +175,53 @@ class TaskLookupTests(unittest.TestCase):
                 hits = find(ROOT, task=task, scope=scope)['results']
                 self.assertEqual({row['clause_id'] for row in hits}, {'M06', 'M09'})
         self.assertEqual(find(ROOT, task='账户退出', scope=['STD-L4-CLOUD-005::§18'])['total'], 1)
+
+    def test_desktop_migration_recovery_and_rollback_remain_distinct(self):
+        scope = ['STD-L4-DESKTOP-006']
+        cases = (
+            ('迁移过程中断后，怎样保证事务回滚并能重新打开工作区', 'S18', '迁移过程中断'),
+            ('直接打开旧格式的工作空间时原地升级，升级失败怎样回滚', 'S18', '升级失败'),
+            ('工作区迁移中断怎么回滚', 'S18', '迁移中断'),
+            ('新版本已升级工作空间，换回旧版程序还能打开吗', 'S19', None),
+            ('工作区迁移成功后新程序首次启动失败，事务回滚还是换回旧版程序', 'S19', None),
+            ('把完整备份恢复到新目录，保留旧格式并保持未打开', 'S15', None),
+        )
+        for task, clause, cue in cases:
+            with self.subTest(task=task):
+                hit = find(ROOT, task=task, scope=scope, limit=1)['results'][0]
+                self.assertEqual(hit['clause_id'], clause)
+                ranked = analyze(ROOT, tasks=(task,), scope=scope, limit=1)['recommendations']['tasks'][0]
+                self.assertEqual(ranked['candidates'][0]['id'], hit['id'])
+                if cue:
+                    evidence = hit['task_matches'][0]
+                    self.assertEqual(evidence['term'], cue)
+                    line = (ROOT / hit['path']).read_text(encoding='utf-8').splitlines()[evidence['matched_line'] - 1]
+                    self.assertIn(evidence['matched_text'], line)
+                    self.assertIn('事务', line)
+        exact_scope = [f'{scope[0]}::S18', f'{scope[0]}::S19']
+        task = cases[0][0]
+        self.assertEqual(find(ROOT, task=task, scope=exact_scope, limit=1)['results'][0]['clause_id'], 'S18')
+        ranked = analyze(ROOT, tasks=(task,), scope=exact_scope, limit=1)['recommendations']['tasks'][0]
+        self.assertEqual(ranked['candidates'][0]['clause_id'], 'S18')
+
+    def test_desktop_migration_recovery_requires_exclusive_desktop_scope(self):
+        tasks = (
+            '云平台租户工作区迁移中断，如何恢复数据库复制并重新分流',
+            '云平台租户工作区迁移中断，如何事务回滚、恢复数据库复制并重新分流',
+        )
+        scopes = (None, ['STD-L4-DESKTOP-006', 'STD-L4-CLOUD-008'],
+                  ['STD-L4-DESKTOP-006::S18', 'STD-L4-CLOUD-008::§45'])
+        for task in tasks:
+            for scope in scopes:
+                with self.subTest(task=task, scope=scope):
+                    hit = find(ROOT, task=task, scope=scope, limit=1)['results'][0]
+                    ranked = analyze(ROOT, tasks=(task,), scope=scope, limit=1)['recommendations']['tasks'][0]
+                    self.assertEqual(hit['id'], 'STD-L4-CLOUD-008::§45')
+                    self.assertEqual(ranked['candidates'][0]['id'], hit['id'])
+
+    def test_desktop_migration_rule_does_not_reorder_database_only_tasks(self):
+        results = find(ROOT, task='数据库迁移过程中断，怎样回滚事务', limit=1)['results']
+        self.assertEqual(results[0]['id'], 'STD-L5-009::STK-04')
 
     def test_scope_without_task_identifies_the_required_option(self):
         with self.assertRaises(LookupInputError) as error:
