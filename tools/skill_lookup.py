@@ -53,6 +53,12 @@ def scope_documents(scope, document_ids):
     return scoped_docs
 
 
+def _desktop_task_scope(scope, documents):
+    return bool(scope) and {ident.partition('::')[0] for ident in scope} <= {
+        doc['id'] for doc in documents if doc['domain'] == 'desktop'
+    }
+
+
 def check_scope_clauses(scope, clause_ids):
     """Resolve qualified scope IDs against the available clauses."""
     if {ident for ident in scope if '::' in ident} - set(clause_ids):
@@ -116,9 +122,16 @@ _KEYWORDS = re.compile('(' + '|'.join(sorted(
     [word for word in _ALIASES if not word.isascii()] + ['检查', '条件', '处理', '完整性'],
     key=len, reverse=True)) + ')')
 _GENERAL = {'检查', '条件', '处理', '正式', '实际', '真实'}
+_DESKTOP_WORKSPACE = re.compile(r'工作(?:区|空间)|桌面')
+_MIGRATION_FAILURE = re.compile(r'(迁移|升级)(?:过程(?:中)?|期间|时)?(?:被)?(中断|失败|崩溃)')
+_TRANSACTIONAL_CHANGE = re.compile(r'事务|原地(?:迁移|升级)')
+_PROGRAM_ROLLBACK = re.compile(
+    r'(?:迁移|升级)(?:完成|成功)|(?:程序|应用)(?:回滚|回退)'
+    r'|(?:回滚|回退|换回)(?:到|至)?(?:旧(?:版(?:本)?)?)?(?:程序|应用)')
+_MIGRATION_RECOVERY_EVIDENCE = re.compile(r'(?:迁移|转换)(?:可能|期间|时)?中断')
 
 
-def _task_terms(task):
+def _task_terms(task, *, desktop_scope=False):
     """Keep known phrases together and use adjacent words for unsegmented Chinese."""
     if any(c in task for c in '\0\r\n'):
         raise LookupInputError('task must be a single line')
@@ -154,6 +167,13 @@ def _task_terms(task):
             terms[group] = (term, re.compile('|'.join(patterns), re.I))
     if not terms:
         raise LookupInputError('task needs a searchable word or at least two Chinese characters')
+    failure = _MIGRATION_FAILURE.search(normalized)
+    if (desktop_scope and failure and _DESKTOP_WORKSPACE.search(normalized)
+            and not _PROGRAM_ROLLBACK.search(normalized)
+            and (failure.groups() == ('迁移', '中断') or _TRANSACTIONAL_CHANGE.search(normalized))):
+        # Preserve normal terms and add a contextual match, backed by the source line.
+        terms[_MIGRATION_RECOVERY_EVIDENCE] = (failure.group(), _MIGRATION_RECOVERY_EVIDENCE)
+
     specific = [item for item in terms.values() if item[0] not in _GENERAL]
     return specific or list(terms.values())
 
@@ -165,11 +185,14 @@ def _rank_clause(row, doc, lines, terms):
     matches = []
     score = 0
     for term, pattern in terms:
+        migration_recovery = pattern is _MIGRATION_RECOVERY_EVIDENCE
+        if migration_recovery and doc['domain'] != 'desktop':
+            continue
         hit = None
         count = 0
         for number, text in enumerate(body, start):
             match = pattern.search(text)
-            if match is None:
+            if match is None or (migration_recovery and '事务' not in text):
                 continue
             count += 1
             heading = number in (start, row['line'])
@@ -187,6 +210,10 @@ def _rank_clause(row, doc, lines, terms):
             continue
         heading, number, match = hit
         weight = 2 + min(count, 3) + 9 * heading + 4 * bool(pattern.search(doc['title']))
+        if migration_recovery:
+            # Three corroborating signals on one line (migration, interruption
+            # and transaction) outweigh an isolated generic rollback heading.
+            weight += 3 * 9
         score += weight
         matches.append((weight, number, match, term))
     if not matches:
@@ -346,9 +373,9 @@ def find(root: Path,query=None,document_id=None,clause_id=None,domain=None,limit
         raise LookupInputError('depth requires dependencies or dependents')
     allowed = task_scope(scope, bool(task), missing_task_hint=
                          '. Use --document-id and --clause-id for an exact lookup')
-    task_terms = _task_terms(task) if task else None
     catalog = Catalog(root)
     release_version, docs = catalog.version, catalog.documents
+    task_terms = _task_terms(task, desktop_scope=_desktop_task_scope(allowed, docs)) if task else None
     if document_id is not None and document_id not in {doc['id'] for doc in docs}:
         raise LookupInputError('unknown exact document ID: '+str(document_id)+'; search the document registry with --query before selecting a document ID')
     if text_all is None:
